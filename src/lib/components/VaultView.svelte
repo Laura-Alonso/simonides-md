@@ -1,0 +1,433 @@
+<script lang="ts">
+	// The main app screen: header + tabs, file tree | active tab
+	// (note in read mode with TOC, editor + live preview, or the graph).
+	import { onMount } from 'svelte';
+	import { toast } from 'svelte-sonner';
+	import { Button } from '$lib/components/ui/button/index.js';
+	import { Input } from '$lib/components/ui/input/index.js';
+	import * as Dialog from '$lib/components/ui/dialog/index.js';
+	import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
+	import * as Resizable from '$lib/components/ui/resizable/index.js';
+	import FileTree from './FileTree.svelte';
+	import MarkdownView from './MarkdownView.svelte';
+	import Toc from './Toc.svelte';
+	import Editor from './Editor.svelte';
+	import TabBar from './TabBar.svelte';
+	import GraphView from './GraphView.svelte';
+	import { notes } from '$lib/notes.svelte';
+	import { settings, update, AUTO_SYNC_MINUTES } from '$lib/settings.svelte';
+	import { getCurrentWindow } from '@tauri-apps/api/window';
+	import Waypoints from '@lucide/svelte/icons/waypoints';
+	import { dirname, joinPath } from '$lib/markdown/links';
+	import type { Heading } from '$lib/markdown/render';
+	import type { User, Vault } from '$lib/api';
+	import { i18n, setLocale, t, errorText } from '$lib/i18n.svelte';
+	import { mode, setMode } from 'mode-watcher';
+	import PanelLeft from '@lucide/svelte/icons/panel-left';
+	import Sun from '@lucide/svelte/icons/sun';
+	import Moon from '@lucide/svelte/icons/moon';
+	import type { Pane } from 'paneforge';
+
+	let {
+		vault,
+		user,
+		onChangeVault,
+		onLogout
+	}: { vault: Vault; user: User; onChangeVault: () => void; onLogout: () => void } = $props();
+
+	// Ghost buttons sitting on the dark header bar.
+	const onHeader =
+		'text-header-fg hover:bg-header-fg/10 hover:text-header-fg disabled:text-header-fg/40';
+
+	let headings = $state<Heading[]>([]);
+
+	// ---------- sidebar ----------
+	let sidebar = $state<Pane>();
+	let sidebarOpen = $state(true);
+	function toggleSidebar() {
+		if (!sidebar) return;
+		if (sidebar.isCollapsed()) sidebar.expand();
+		else sidebar.collapse();
+	}
+
+	const dark = $derived(mode.current === 'dark');
+	const toggleTheme = () => setMode(dark ? 'light' : 'dark');
+	const toggleLocale = () => setLocale(i18n.locale === 'es' ? 'en' : 'es');
+	let reader = $state<MarkdownView>();
+
+	onMount(() => {
+		// The layout (incl. a collapsed sidebar) is restored from the last session.
+		requestAnimationFrame(() => (sidebarOpen = !(sidebar?.isCollapsed() ?? false)));
+		// Open the vault, then pull whatever the other computer pushed.
+		notes
+			.init(vault.path)
+			.then(() => doSync(true))
+			.catch((err) => toast.error(errorText(err)));
+
+		// Closing the window: always save; with auto-sync on, sync first (max 15 s).
+		const unlisten = getCurrentWindow().onCloseRequested(async () => {
+			await notes.flush().catch(() => {});
+			if (settings.autoSync && notes.pending > 0) {
+				toast.loading(t('sync.closing'));
+				await Promise.race([doSync(true), new Promise((r) => setTimeout(r, 15000))]);
+			}
+		});
+		return () => {
+			unlisten.then((fn) => fn());
+		};
+	});
+
+	// Automatic sync every N minutes, only when the user turned it on.
+	$effect(() => {
+		if (!settings.autoSync) return;
+		const timer = setInterval(() => doSync(true), settings.autoSyncMinutes * 60_000);
+		return () => clearInterval(timer);
+	});
+
+	async function doSync(quiet = false) {
+		if (notes.syncing) return;
+		try {
+			const res = await notes.sync(user.login, user.name ?? user.login);
+			if (res.result === 'conflict') {
+				toast.error(t('sync.conflict', { files: res.files.join(', ') }), {
+					id: 'sync-conflict',
+					duration: Infinity
+				});
+			} else if (!quiet || res.pulled || res.pushed) {
+				toast.success(res.pulled || res.pushed ? t('sync.done') : t('sync.upToDate'));
+			}
+		} catch (err) {
+			if (!quiet) toast.error(errorText(err));
+		}
+	}
+
+	async function run(fn: () => Promise<unknown>) {
+		try {
+			await fn();
+		} catch (err) {
+			toast.error(errorText(err));
+		}
+	}
+
+	const crumbs = $derived(notes.current ? notes.current.replace(/\.md$/i, '').split('/') : []);
+
+	// ---------- new note ----------
+	let newOpen = $state(false);
+	let newName = $state('');
+
+	function openNewNote() {
+		const dir = notes.current ? dirname(notes.current) : '';
+		newName = dir ? `${dir}/` : '';
+		newOpen = true;
+	}
+
+	async function createNote(e: SubmitEvent) {
+		e.preventDefault();
+		const rel = joinPath('', newName.trim().replace(/\.md$/i, ''));
+		if (!rel) return;
+		await run(async () => {
+			if (await notes.create(`${rel}.md`)) newOpen = false;
+			else toast.error(t('note.exists'));
+		});
+	}
+
+	// ---------- keyboard ----------
+	function onkeydown(e: KeyboardEvent) {
+		const mod = e.metaKey || e.ctrlKey;
+		if (mod && e.key.toLowerCase() === 't') {
+			e.preventDefault();
+			run(() => notes.newTab());
+		} else if (e.ctrlKey && e.key === 'Tab') {
+			e.preventDefault();
+			run(() => notes.cycleTab(e.shiftKey ? -1 : 1));
+		} else if (mod && e.key.toLowerCase() === 'g') {
+			e.preventDefault();
+			run(() => notes.openGraph());
+		} else if (mod && e.key === '\\') {
+			e.preventDefault();
+			toggleSidebar();
+		} else if (mod && e.shiftKey && e.key.toLowerCase() === 's') {
+			e.preventDefault();
+			doSync();
+		} else if (mod && e.key.toLowerCase() === 'e' && notes.current) {
+			e.preventDefault();
+			notes.editing = !notes.editing;
+		} else if (mod && e.key.toLowerCase() === 's') {
+			e.preventDefault();
+			run(() => notes.flush());
+		} else if (mod && e.key.toLowerCase() === 'n') {
+			e.preventDefault();
+			openNewNote();
+		} else if ((mod && e.key === '[') || (e.altKey && e.key === 'ArrowLeft')) {
+			e.preventDefault();
+			run(() => notes.back());
+		} else if ((mod && e.key === ']') || (e.altKey && e.key === 'ArrowRight')) {
+			e.preventDefault();
+			run(() => notes.forward());
+		}
+	}
+
+	async function leave(fn: () => void) {
+		await run(() => notes.flush());
+		fn();
+	}
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="flex h-screen flex-col bg-background text-foreground">
+	<header class="flex h-11 shrink-0 items-center gap-1 bg-header px-2 text-header-fg">
+		<Button
+			variant="ghost"
+			size="icon"
+			class="size-8 {onHeader} {sidebarOpen ? '' : 'text-tab-active-fg'}"
+			title="{t('sidebar.toggle')} (⌘/Ctrl+\)"
+			aria-pressed={sidebarOpen}
+			onclick={toggleSidebar}><PanelLeft class="size-4" /></Button
+		>
+		<Button
+			variant="ghost"
+			size="icon"
+			class="size-8 {onHeader}"
+			disabled={!notes.canBack}
+			title={t('nav.back')}
+			onclick={() => run(() => notes.back())}>‹</Button
+		>
+		<Button
+			variant="ghost"
+			size="icon"
+			class="size-8 {onHeader}"
+			disabled={!notes.canForward}
+			title={t('nav.forward')}
+			onclick={() => run(() => notes.forward())}>›</Button
+		>
+
+		<div class="ml-2 flex min-w-0 flex-1 items-center gap-1 text-sm">
+			{#each crumbs as crumb, i}
+				{#if i > 0}<span class="text-header-fg/50">/</span>{/if}
+				<span class={i === crumbs.length - 1 ? 'truncate font-medium' : 'truncate text-header-fg/60'}
+					>{crumb}</span
+				>
+			{/each}
+			{#if notes.current && notes.saveState !== 'saved'}
+				<span class="ml-2 shrink-0 text-xs text-header-fg/60">{t('note.saving')}</span>
+			{/if}
+		</div>
+
+		<Button
+			variant="ghost"
+			size="sm"
+			class="gap-1.5 {onHeader}"
+			disabled={notes.syncing}
+			title={notes.pending ? t('sync.pending', { n: String(notes.pending) }) : t('sync.clean')}
+			onclick={() => doSync()}
+		>
+			<svg
+				viewBox="0 0 24 24"
+				class="size-4 {notes.syncing ? 'animate-spin' : ''}"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+				><path d="M21 12a9 9 0 0 0-15-6.7L3 8" /><path d="M3 3v5h5" /><path
+					d="M3 12a9 9 0 0 0 15 6.7l3-2.7"
+				/><path d="M21 21v-5h-5" /></svg
+			>
+			{notes.syncing ? t('sync.syncing') : t('sync.button')}
+			{#if notes.pending && !notes.syncing}
+				<span
+					class="rounded-full bg-tab-active-fg px-1.5 text-[10px] leading-4 font-semibold text-header"
+					>{notes.pending}</span
+				>
+			{/if}
+		</Button>
+
+		<Button
+			variant="ghost"
+			size="icon"
+			class="size-8 {onHeader} {notes.active?.kind === 'graph' ? 'text-tab-active-fg' : ''}"
+			title="{t('graph.open')} (⌘/Ctrl+G)"
+			onclick={() => run(() => notes.openGraph())}><Waypoints class="size-4" /></Button
+		>
+
+		{#if notes.current}
+			<Button
+				variant="ghost"
+				size="sm"
+				class="border border-header-fg/25 {onHeader} {notes.editing
+					? 'bg-header-fg/15 text-tab-active-fg'
+					: ''}"
+				title="⌘/Ctrl+E"
+				onclick={() => (notes.editing = !notes.editing)}
+			>
+				{notes.editing ? t('note.read') : t('note.edit')}
+			</Button>
+		{/if}
+
+		<Button
+			variant="ghost"
+			size="sm"
+			class="w-10 font-semibold tracking-wide {onHeader}"
+			title={t('app.language')}
+			onclick={toggleLocale}>{i18n.locale.toUpperCase()}</Button
+		>
+		<Button
+			variant="ghost"
+			size="icon"
+			class="size-8 {onHeader}"
+			title={dark ? t('theme.toLight') : t('theme.toDark')}
+			onclick={toggleTheme}
+		>
+			{#if dark}<Sun class="size-4" />{:else}<Moon class="size-4" />{/if}
+		</Button>
+
+		<DropdownMenu.Root>
+			<DropdownMenu.Trigger>
+				{#snippet child({ props })}
+					<button {...props} type="button" class="ml-1 rounded-full" title={user.login}>
+						<img src={user.avatar_url} alt="" class="size-7 rounded-full" />
+					</button>
+				{/snippet}
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Content align="end" class="w-56">
+				<DropdownMenu.Label class="truncate">{vault.full_name}</DropdownMenu.Label>
+				<DropdownMenu.Separator />
+				<DropdownMenu.CheckboxItem
+					checked={settings.autoSync}
+					onCheckedChange={(v) => update({ autoSync: v })}
+				>
+					{t('sync.auto')}
+				</DropdownMenu.CheckboxItem>
+				{#if settings.autoSync}
+					<DropdownMenu.RadioGroup
+						value={String(settings.autoSyncMinutes)}
+						onValueChange={(v) =>
+							update({ autoSyncMinutes: Number(v) as (typeof AUTO_SYNC_MINUTES)[number] })}
+					>
+						{#each AUTO_SYNC_MINUTES as n}
+							<DropdownMenu.RadioItem value={String(n)} class="pl-8 text-xs" closeOnSelect={false}>
+								{t('sync.every', { n: String(n) })}
+							</DropdownMenu.RadioItem>
+						{/each}
+					</DropdownMenu.RadioGroup>
+					<p class="px-2 pb-1.5 pl-8 text-xs text-muted-foreground">{t('sync.autoHint')}</p>
+				{/if}
+				<DropdownMenu.Separator />
+				<DropdownMenu.Item onSelect={() => leave(onChangeVault)}>{t('vault.change')}</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={() => leave(onLogout)}>{t('repos.logout')}</DropdownMenu.Item>
+			</DropdownMenu.Content>
+		</DropdownMenu.Root>
+	</header>
+	<TabBar />
+
+	<Resizable.PaneGroup direction="horizontal" autoSaveId="simonides-md-layout" class="min-h-0 flex-1">
+		<Resizable.Pane
+			bind:this={sidebar}
+			defaultSize={20}
+			minSize={12}
+			maxSize={40}
+			collapsible
+			collapsedSize={0}
+			onCollapse={() => (sidebarOpen = false)}
+			onExpand={() => (sidebarOpen = true)}
+			class="flex flex-col border-r bg-sidebar {sidebarOpen ? '' : 'border-r-0'}"
+		>
+			<div class="flex h-9 shrink-0 items-center justify-between px-3">
+				<span class="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+					>{t('tree.notes')}</span
+				>
+				<div class="flex">
+					<Button
+						variant="ghost"
+						size="icon"
+						class="size-7"
+						title={t('tree.refresh')}
+						onclick={() => run(() => notes.refresh())}>↻</Button
+					>
+					<Button
+						variant="ghost"
+						size="icon"
+						class="size-7"
+						title="{t('note.new')} (⌘/Ctrl+N)"
+						onclick={openNewNote}>+</Button
+					>
+				</div>
+			</div>
+			<div class="min-h-0 flex-1 overflow-y-auto px-1 pb-4">
+				<FileTree />
+			</div>
+		</Resizable.Pane>
+		<Resizable.Handle />
+		<Resizable.Pane defaultSize={80}>
+			{#if notes.active?.kind === 'graph'}
+				<GraphView />
+			{:else if !notes.current}
+				<div class="flex h-full flex-col items-center justify-center gap-3 text-center">
+					{#if notes.files.length === 0}
+						<p class="text-lg font-medium">{t('note.empty')}</p>
+						<p class="text-sm text-muted-foreground">{t('note.emptyHint')}</p>
+						<Button onclick={openNewNote}>{t('note.new')}</Button>
+					{:else}
+						<p class="text-sm text-muted-foreground">{t('note.pick')}</p>
+					{/if}
+				</div>
+			{:else if notes.editing}
+				<Resizable.PaneGroup direction="horizontal">
+					<Resizable.Pane defaultSize={50} minSize={25} class="border-r">
+						<Editor
+							value={notes.content}
+							docKey={`${notes.current}#${notes.revision}`}
+							onChange={(text) => notes.edit(text)}
+						/>
+					</Resizable.Pane>
+					<Resizable.Handle />
+					<Resizable.Pane defaultSize={50} minSize={25}>
+						<div class="h-full overflow-y-auto px-8 py-6">
+							<MarkdownView source={notes.content} path={notes.current} />
+						</div>
+					</Resizable.Pane>
+				</Resizable.PaneGroup>
+			{:else}
+				{#key notes.current}
+					<div class="h-full overflow-y-auto">
+						<div class="flex gap-8 px-10 py-10">
+							<div class="min-w-0 flex-1">
+								<MarkdownView
+									bind:this={reader}
+									source={notes.content}
+									path={notes.current}
+									onHeadings={(h) => (headings = h)}
+								/>
+							</div>
+							<aside class="hidden shrink-0 xl:block {settings.tocCollapsed ? 'w-6' : 'w-56'}">
+								<div class="sticky top-6">
+									<Toc {headings} onSelect={(id) => reader?.scrollToId(id)} />
+								</div>
+							</aside>
+						</div>
+					</div>
+				{/key}
+			{/if}
+		</Resizable.Pane>
+	</Resizable.PaneGroup>
+</div>
+
+<Dialog.Root bind:open={newOpen}>
+	<Dialog.Content>
+		<form onsubmit={createNote} class="flex flex-col gap-4">
+			<Dialog.Header>
+				<Dialog.Title>{t('note.newTitle')}</Dialog.Title>
+				<Dialog.Description>{t('note.newHint')}</Dialog.Description>
+			</Dialog.Header>
+			<Input bind:value={newName} placeholder={t('note.newName')} required />
+			<Dialog.Footer>
+				<Button type="button" variant="ghost" onclick={() => (newOpen = false)}>{t('note.cancel')}</Button>
+				<Button type="submit" disabled={!newName.trim() || newName.trim().endsWith('/')}
+					>{t('note.create')}</Button
+				>
+			</Dialog.Footer>
+		</form>
+	</Dialog.Content>
+</Dialog.Root>

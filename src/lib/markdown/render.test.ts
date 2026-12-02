@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+import { renderMarkdown } from './render';
+import { LinkIndex } from './links';
+
+const index = new LinkIndex(['README.md', 'topics/Alpha.md', 'topics/deep/Beta.md', 'other/Alpha.md']);
+const env = (path = 'README.md') => ({ path, index, assetUrl: (p: string) => `asset://localhost/vault/${p}` });
+const html = (src: string, path?: string) => renderMarkdown(src, env(path)).html;
+
+describe('renderMarkdown', () => {
+	it('resolves wiki links, labels and headings', () => {
+		const out = html('See [[Beta]], [[Beta|the beta]] and [[Beta#Some Part]].');
+		expect(out).toContain('data-note="topics/deep/Beta.md"');
+		expect(out).toContain('>the beta<');
+		expect(out).toContain('data-heading="some-part"');
+	});
+
+	it('prefers a same-folder note when names collide', () => {
+		expect(html('[[Alpha]]', 'other/x.md')).toContain('data-note="other/Alpha.md"');
+		expect(html('[[Alpha]]', 'topics/x.md')).toContain('data-note="topics/Alpha.md"');
+	});
+
+	it('marks missing wiki links', () => {
+		const out = html('[[Nope]]');
+		expect(out).toContain('class="wikilink missing"');
+		expect(out).toContain('data-missing="Nope"');
+	});
+
+	it('resolves relative markdown links and external links', () => {
+		const out = html('[a](deep/Beta.md) [b](https://example.com)', 'topics/Alpha.md');
+		expect(out).toContain('data-note="topics/deep/Beta.md"');
+		expect(out).toContain('data-external="https://example.com"');
+	});
+
+	it('rewrites relative images to asset URLs and keeps them through sanitizing', () => {
+		const out = html('![pic](img/a.png) ![[b.png]]', 'topics/Alpha.md');
+		expect(out).toContain('src="asset://localhost/vault/topics/img/a.png"');
+		expect(out).toContain('src="asset://localhost/vault/topics/b.png"');
+	});
+
+	it('renders callouts, mermaid, code, tasks and footnotes', () => {
+		const out = html(
+			'> [!WARNING] Careful\n> body\n\n```mermaid\ngraph TD; A-->B\n```\n\n```js\nconst x = 1;\n```\n\n- [x] done\n\nText[^1]\n\n[^1]: note'
+		);
+		expect(out).toContain('class="callout callout-warning"');
+		expect(out).toContain('<div class="callout-title">Careful</div>');
+		expect(out).not.toContain('[!WARNING]');
+		expect(out).toContain('<pre class="mermaid">graph TD; A--&gt;B');
+		expect(out).toContain('hljs-keyword');
+		expect(out).toContain('task-list-item');
+		expect(out).toContain('footnotes');
+	});
+
+	it('collects headings with unique ids and strips front matter', () => {
+		const r = renderMarkdown('---\ntitle: x\n---\n# Intro\n## Intro\n## Café & más', env());
+		expect(r.headings.map((h) => h.id)).toEqual(['intro', 'intro-1', 'café--más']); // same as GitHub
+		expect(r.html).not.toContain('title: x');
+	});
+
+	it('sanitizes scripts', () => {
+		expect(html('<script>alert(1)</script><img src=x onerror=alert(1)>')).not.toMatch(/script|onerror/);
+	});
+});
+
+describe('extractLinks', () => {
+	it('collects resolved and missing links, ignoring external and self links', async () => {
+		const { extractLinks } = await import('./render');
+		const r = extractLinks(
+			'[[Beta]] [[Beta|again]] [a](Alpha.md) [x](https://e.com) [[Nope]] [[README]] `[[NotALink]]`',
+			'topics/x.md',
+			new LinkIndex(['README.md', 'topics/Alpha.md', 'topics/deep/Beta.md', 'topics/x.md'])
+		);
+		expect(r.links.sort()).toEqual(['README.md', 'topics/Alpha.md', 'topics/deep/Beta.md']);
+		expect(r.missing).toEqual(['topics/Nope.md']);
+	});
+
+	it('makes code blocks, diagrams and image-only paragraphs collapsible', () => {
+		const code = html('```ts\nconst a = 1;\n```');
+		expect(code).toMatch(/<details class="fold fold-code" open=""><summary>ts<\/summary><pre class="hljs">/);
+		expect(html('```mermaid\ngraph TD; A-->B\n```')).toContain('class="fold fold-diagram"');
+		const img = html('![A cat](cat.png)');
+		expect(img).toContain('class="fold fold-image"');
+		expect(img).toContain('<summary>A cat</summary>');
+		expect(img).not.toContain('<p>');
+		// an image inside a sentence stays inline
+		expect(html('Look: ![x](cat.png) here')).not.toContain('<details');
+	});
+
+	it('turns GitHub emoji shortcodes into emoji, but leaves smileys and code alone', () => {
+		expect(html(':rocket: :warning: :+1:')).toContain('🚀 ⚠️ 👍');
+		expect(html('ok :)')).toContain('ok :)');
+		expect(html('`:rocket:`')).toContain('<code>:rocket:</code>');
+	});
+
+	it('renders Markdown in custom callout titles', () => {
+		const out = html('> [!WARNING] Warning :warning: **now**\n> body');
+		expect(out).toContain('<div class="callout-title">Warning ⚠️ <strong>now</strong></div>');
+	});
+
+	it('builds heading ids like GitHub, so emoji headings keep working anchors', () => {
+		const out = html('## 2.9. 🔴 Imprescindible: elegir el `identifier` definitivo\n\n[ir](#29--imprescindible-elegir-el-identifier-definitivo)');
+		expect(out).toContain('id="29--imprescindible-elegir-el-identifier-definitivo"');
+		expect(out).toContain('data-heading="29--imprescindible-elegir-el-identifier-definitivo"');
+	});
+});

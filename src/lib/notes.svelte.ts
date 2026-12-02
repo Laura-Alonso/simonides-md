@@ -1,0 +1,356 @@
+// State for the open vault: file list, tabs (each with its own history),
+// the note loaded in the active tab, autosave and sync.
+import { invoke, convertFileSrc } from '@tauri-apps/api/core';
+import { LinkIndex } from '$lib/markdown/links';
+import { sync as syncApi, type SyncResult, type SyncStatus } from '$lib/api';
+
+const api = {
+	list: () => invoke<string[]>('notes_list'),
+	read: (path: string) => invoke<string>('notes_read', { path }),
+	write: (path: string, content: string) => invoke<void>('notes_write', { path, content })
+};
+
+const SAVE_DELAY_MS = 600;
+
+export interface Tab {
+	id: number;
+	kind: 'note' | 'graph';
+	/** Back/forward history of note paths; the tab shows `history[pos]`. */
+	history: string[];
+	pos: number;
+}
+
+export const tabPath = (tab: Tab | null | undefined): string | null =>
+	tab?.kind === 'note' ? (tab.history[tab.pos] ?? null) : null;
+
+interface SavedTabs {
+	tabs: { kind: Tab['kind']; path: string | null }[];
+	active: number;
+}
+
+class Notes {
+	root = $state('');
+	files = $state<string[]>([]);
+	index = $derived(new LinkIndex(this.files));
+
+	tabs = $state<Tab[]>([]);
+	activeId = $state(0);
+	active = $derived(this.tabs.find((t) => t.id === this.activeId) ?? null);
+
+	/** Path of the note loaded in the active tab (null for the graph or an empty tab). */
+	current = $state<string | null>(null);
+	/** Live content of the current note (what the editor shows). */
+	content = $state('');
+	/** Heading to scroll to after the current note renders. */
+	scrollTo = $state<string | null>(null);
+	editing = $state(false);
+	saveState = $state<'saved' | 'saving' | 'dirty'>('saved');
+	/** Bumped when the current note is replaced from disk (e.g. after a pull),
+	 *  so the editor reloads its document. */
+	revision = $state(0);
+	/** Bumped whenever any note's text changes on disk (graph rebuilds on it). */
+	contentVersion = $state(0);
+
+	canBack = $derived(!!this.active && this.active.kind === 'note' && this.active.pos > 0);
+	canForward = $derived(
+		!!this.active && this.active.kind === 'note' && this.active.pos < this.active.history.length - 1
+	);
+
+	syncStatus = $state<SyncStatus | null>(null);
+	syncing = $state(false);
+	pending = $derived((this.syncStatus?.changed ?? 0) + (this.syncStatus?.ahead ?? 0));
+
+	private nextId = 1;
+	private savedContent = '';
+	private saveTimer: ReturnType<typeof setTimeout> | null = null;
+	private cache = new Map<string, string>();
+
+	async init(root: string) {
+		this.root = root;
+		this.current = null;
+		this.cache.clear();
+		await this.refresh();
+		await this.refreshStatus();
+		this.restoreTabs();
+		if (this.active?.kind === 'note') await this.load(tabPath(this.active));
+	}
+
+	async refresh() {
+		this.files = await api.list();
+	}
+
+	/** URL the webview can load for a vault-relative file (e.g. an image). */
+	assetUrl = (vaultPath: string): string => {
+		const sep = this.root.includes('\\') ? '\\' : '/';
+		const rel = sep === '\\' ? vaultPath.replaceAll('/', '\\') : vaultPath;
+		return convertFileSrc(`${this.root}${sep}${rel}`);
+	};
+
+	/** Read a note, using a cache for hover previews. */
+	async read(path: string): Promise<string> {
+		if (path === this.current) return this.content;
+		const cached = this.cache.get(path);
+		if (cached !== undefined) return cached;
+		const text = await api.read(path);
+		this.cache.set(path, text);
+		return text;
+	}
+
+	// ---------- tabs ----------
+
+	private makeTab(kind: Tab['kind'], path: string | null = null): Tab {
+		return { id: this.nextId++, kind, history: path ? [path] : [], pos: path ? 0 : -1 };
+	}
+
+	/** Load a note (or nothing) into the editor. Callers flush first. */
+	private async load(path: string | null, heading: string | null = null) {
+		if (!path) {
+			this.current = null;
+			this.content = '';
+			this.savedContent = '';
+		} else {
+			const text = await api.read(path);
+			this.cache.set(path, text);
+			this.current = path;
+			this.content = text;
+			this.savedContent = text;
+		}
+		this.saveState = 'saved';
+		this.scrollTo = heading;
+	}
+
+	/**
+	 * Open a note. In a note tab it replaces the tab's note (adding to its
+	 * history); from the graph it reuses a tab already showing that note or
+	 * opens a new one. `newTab` always opens a new tab (Cmd/Ctrl+click).
+	 */
+	async open(path: string, heading: string | null = null, opts: { newTab?: boolean } = {}) {
+		const active = this.active;
+		if (opts.newTab || !active || active.kind === 'graph') {
+			const existing = opts.newTab ? null : this.tabs.find((t) => tabPath(t) === path);
+			if (existing) {
+				await this.switchTab(existing.id);
+				this.scrollTo = heading;
+			} else {
+				await this.flush();
+				const tab = this.makeTab('note', path);
+				this.tabs.push(tab);
+				this.activeId = tab.id;
+				await this.load(path, heading);
+			}
+		} else if (path === this.current) {
+			this.scrollTo = heading;
+		} else {
+			await this.flush();
+			active.history = [...active.history.slice(0, active.pos + 1), path];
+			active.pos = active.history.length - 1;
+			await this.load(path, heading);
+		}
+		this.saveTabs();
+	}
+
+	async newTab() {
+		await this.flush();
+		const tab = this.makeTab('note');
+		this.tabs.push(tab);
+		this.activeId = tab.id;
+		await this.load(null);
+		this.saveTabs();
+	}
+
+	async openGraph() {
+		const existing = this.tabs.find((t) => t.kind === 'graph');
+		if (existing) return this.switchTab(existing.id);
+		await this.flush();
+		const tab = this.makeTab('graph');
+		this.tabs.push(tab);
+		this.activeId = tab.id;
+		await this.load(null);
+		this.saveTabs();
+	}
+
+	async switchTab(id: number) {
+		if (id === this.activeId) return;
+		await this.flush();
+		this.activeId = id;
+		await this.load(tabPath(this.active));
+		this.saveTabs();
+	}
+
+	async cycleTab(step: number) {
+		const i = this.tabs.findIndex((t) => t.id === this.activeId);
+		const next = this.tabs[(i + step + this.tabs.length) % this.tabs.length];
+		if (next) await this.switchTab(next.id);
+	}
+
+	async closeTab(id: number) {
+		const i = this.tabs.findIndex((t) => t.id === id);
+		if (i < 0) return;
+		const wasActive = id === this.activeId;
+		if (wasActive) await this.flush();
+		this.tabs.splice(i, 1);
+		if (!this.tabs.length) this.tabs.push(this.makeTab('note'));
+		if (wasActive) {
+			this.activeId = this.tabs[Math.min(i, this.tabs.length - 1)].id;
+			await this.load(tabPath(this.active));
+		}
+		this.saveTabs();
+	}
+
+	async back() {
+		const tab = this.active;
+		if (!tab || !this.canBack) return;
+		await this.flush();
+		tab.pos--;
+		await this.load(tabPath(tab));
+		this.saveTabs();
+	}
+
+	async forward() {
+		const tab = this.active;
+		if (!tab || !this.canForward) return;
+		await this.flush();
+		tab.pos++;
+		await this.load(tabPath(tab));
+		this.saveTabs();
+	}
+
+	// Open tabs are remembered per vault on this machine (not in the repo).
+	private get tabsKey() {
+		return `simonides-md:tabs:${this.root}`;
+	}
+
+	private saveTabs() {
+		const data: SavedTabs = {
+			tabs: this.tabs.map((t) => ({ kind: t.kind, path: tabPath(t) })),
+			active: this.tabs.findIndex((t) => t.id === this.activeId)
+		};
+		try {
+			localStorage.setItem(this.tabsKey, JSON.stringify(data));
+		} catch {
+			/* storage unavailable: tabs just aren't remembered */
+		}
+	}
+
+	private restoreTabs() {
+		let saved: SavedTabs | null = null;
+		try {
+			saved = JSON.parse(localStorage.getItem(this.tabsKey) ?? 'null');
+		} catch {
+			saved = null;
+		}
+		const exists = (p: string | null) => !!p && this.files.includes(p);
+		const tabs = (saved?.tabs ?? [])
+			.filter((t) => t.kind === 'graph' || exists(t.path))
+			.map((t) => this.makeTab(t.kind, t.kind === 'note' ? t.path : null));
+		if (!tabs.length) {
+			const start =
+				this.files.find((f) => f.toLowerCase() === 'readme.md') ??
+				this.files.find((f) => f.toLowerCase() === 'index.md') ??
+				this.files[0] ??
+				null;
+			tabs.push(this.makeTab('note', start));
+		}
+		this.tabs = tabs;
+		const active = saved && saved.active >= 0 && saved.active < tabs.length ? saved.active : 0;
+		this.activeId = tabs[active].id;
+	}
+
+	// ---------- editing ----------
+
+	/** Called on every editor change; saves after a short pause. */
+	edit(text: string) {
+		this.content = text;
+		this.saveState = text === this.savedContent ? 'saved' : 'dirty';
+		if (this.saveTimer) clearTimeout(this.saveTimer);
+		this.saveTimer = setTimeout(() => this.flush(), SAVE_DELAY_MS);
+	}
+
+	/** Write pending changes to disk now. */
+	async flush() {
+		if (this.saveTimer) {
+			clearTimeout(this.saveTimer);
+			this.saveTimer = null;
+		}
+		const path = this.current;
+		const text = this.content;
+		if (!path || text === this.savedContent) return;
+		this.saveState = 'saving';
+		await api.write(path, text);
+		this.savedContent = text;
+		this.cache.set(path, text);
+		this.contentVersion++;
+		if (this.current === path) this.saveState = this.content === text ? 'saved' : 'dirty';
+		await this.refreshStatus();
+	}
+
+	/** Create a note (fails if it exists) and open it in edit mode. */
+	async create(path: string): Promise<boolean> {
+		if (this.index.has(path)) return false;
+		const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+		await api.write(path, `# ${title}\n\n`);
+		await this.refresh();
+		this.contentVersion++;
+		await this.open(path);
+		this.editing = true;
+		return true;
+	}
+
+	// ---------- sync ----------
+
+	async refreshStatus() {
+		try {
+			this.syncStatus = await syncApi.status();
+		} catch {
+			/* not a git repo or no vault: just hide the counter */
+		}
+	}
+
+	/** Save, then commit + pull + push. Reloads notes that changed on GitHub. */
+	async sync(login: string, name: string): Promise<SyncResult> {
+		this.syncing = true;
+		try {
+			await this.flush();
+			const result = await syncApi.run(login, name);
+			if (result.result === 'synced') {
+				this.syncStatus = result.status;
+				if (result.pulled) await this.reloadFromDisk();
+			} else {
+				await this.refreshStatus();
+			}
+			return result;
+		} finally {
+			this.syncing = false;
+		}
+	}
+
+	/** Re-read the file list and the current note after files changed on disk. */
+	private async reloadFromDisk() {
+		this.cache.clear();
+		await this.refresh();
+		this.contentVersion++;
+		// Drop deleted notes from every tab's history.
+		for (const tab of this.tabs) {
+			if (tab.kind !== 'note') continue;
+			const shown = tabPath(tab);
+			tab.history = tab.history.filter((p) => this.files.includes(p));
+			const at = shown ? tab.history.lastIndexOf(shown) : -1;
+			tab.pos = at >= 0 ? at : tab.history.length - 1;
+		}
+		const path = tabPath(this.active);
+		if (path !== this.current) {
+			await this.load(path);
+			return;
+		}
+		// Only replace the text if nothing was typed since the sync started.
+		if (!path || this.content !== this.savedContent) return;
+		const text = await api.read(path);
+		if (text !== this.content) {
+			this.content = text;
+			this.savedContent = text;
+			this.revision++;
+		}
+	}
+}
+
+export const notes = new Notes();

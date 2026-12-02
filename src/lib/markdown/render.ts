@@ -1,0 +1,320 @@
+// The one Markdown renderer, used by read mode, the editor preview and hover previews.
+import MarkdownItCtor, {
+	type MarkdownIt,
+	type StateCore,
+	type StateInline,
+	type Token,
+	type Renderer,
+	type RendererRule,
+	type MarkdownItOptions
+} from 'markdown-it';
+import footnote from 'markdown-it-footnote';
+import taskLists from 'markdown-it-task-lists';
+import { full as emoji } from 'markdown-it-emoji';
+import hljs from 'highlight.js/lib/common';
+import DOMPurify from 'dompurify';
+import { LinkIndex, dirname, joinPath, slugify } from './links';
+import { t, type Key } from '$lib/i18n.svelte';
+
+export interface Heading {
+	level: number;
+	text: string;
+	id: string;
+}
+
+export interface RenderEnv {
+	/** Vault-relative path of the note being rendered. */
+	path: string;
+	index: LinkIndex;
+	/** Turns a vault-relative file path into a URL the webview can load. */
+	assetUrl: (vaultPath: string) => string;
+	headings: Heading[];
+}
+
+const esc = (s: string) =>
+	s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/** Typed wrapper: our renderer rules always receive a RenderEnv. */
+type Rule = (
+	tokens: Token[],
+	idx: number,
+	opts: Required<MarkdownItOptions>,
+	env: RenderEnv,
+	self: Renderer
+) => string;
+const rule = (fn: Rule): RendererRule => fn as unknown as RendererRule;
+
+interface WikiMeta {
+	target: string;
+	heading: string | null;
+	label: string | null;
+}
+
+const isExternal = (href: string) => /^[a-z][a-z0-9+.-]*:/i.test(href);
+
+function resolveAsset(src: string, env: RenderEnv): string {
+	if (isExternal(src) || src.startsWith('#')) return src;
+	let decoded = src;
+	try {
+		decoded = decodeURI(src);
+	} catch {
+		/* keep as written */
+	}
+	const rel = decoded.startsWith('/') ? joinPath('', decoded) : joinPath(dirname(env.path), decoded);
+	return rel === null ? '' : env.assetUrl(rel);
+}
+
+// ---------- [[wiki links]] and ![[embeds]] ----------
+
+function wikiLinks(md: MarkdownIt) {
+	md.inline.ruler.before('link', 'wikilink', (state: StateInline, silent: boolean) => {
+		const { src, pos } = state;
+		const embed = src.charCodeAt(pos) === 0x21; /* ! */
+		const start = embed ? pos + 1 : pos;
+		if (src.charCodeAt(start) !== 0x5b || src.charCodeAt(start + 1) !== 0x5b) return false;
+		const end = src.indexOf(']]', start + 2);
+		if (end < 0) return false;
+		const inner = src.slice(start + 2, end);
+		if (!inner.trim() || /[\n[\]]/.test(inner)) return false;
+		if (!silent) {
+			const bar = inner.indexOf('|');
+			const targetPart = bar < 0 ? inner : inner.slice(0, bar);
+			const label = bar < 0 ? null : inner.slice(bar + 1).trim();
+			const hash = targetPart.indexOf('#');
+			const target = (hash < 0 ? targetPart : targetPart.slice(0, hash)).trim();
+			const heading = hash < 0 ? null : targetPart.slice(hash + 1).trim();
+			const token = state.push(embed ? 'wikiembed' : 'wikilink', '', 0);
+			token.meta = { target, heading, label: label || (target ? targetPart.trim() : heading) };
+		}
+		state.pos = end + 2;
+		return true;
+	});
+
+	md.renderer.rules.wikilink = rule((tokens, idx, _o, env) => {
+		const { target, heading, label } = tokens[idx].meta as unknown as WikiMeta;
+		const resolved = target ? env.index.resolveWiki(target, env.path) : env.path;
+		const headingAttr = heading ? ` data-heading="${esc(slugify(heading))}"` : '';
+		if (!resolved) {
+			return `<a href="#" class="wikilink missing" data-missing="${esc(target)}" title="${esc(t('note.missing'))}">${esc(label ?? target)}</a>`;
+		}
+		return `<a href="#" class="wikilink" data-note="${esc(resolved)}"${headingAttr}>${esc(label ?? target)}</a>`;
+	});
+
+	// ![[image.png]]: resolved next to the note first, then from the vault root.
+	md.renderer.rules.wikiembed = rule((tokens, idx, _o, env) => {
+		const { target, label } = tokens[idx].meta as unknown as WikiMeta;
+		const src = resolveAsset(target, env);
+		return `<img src="${esc(src)}" alt="${esc(label ?? target)}">`;
+	});
+}
+
+// ---------- heading ids + table of contents ----------
+
+function headingIds(md: MarkdownIt) {
+	md.core.ruler.push('heading_ids', (state: StateCore) => {
+		const env = state.env as unknown as RenderEnv;
+		const seen = new Map<string, number>();
+		state.tokens.forEach((tok, i) => {
+			if (tok.type !== 'heading_open') return;
+			const inline = state.tokens[i + 1];
+			const text = (inline.children ?? [])
+				.filter((c) => c.type === 'text' || c.type === 'code_inline')
+				.map((c) => c.content)
+				.join('');
+			const base = slugify(text) || 'section';
+			const n = seen.get(base) ?? 0;
+			seen.set(base, n + 1);
+			const id = n ? `${base}-${n}` : base;
+			tok.attrSet('id', id);
+			env.headings?.push({ level: Number(tok.tag.slice(1)), text, id });
+		});
+	});
+}
+
+// ---------- > [!NOTE] callouts ----------
+
+const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution', 'info', 'danger', 'example', 'quote'];
+
+function callouts(md: MarkdownIt) {
+	md.core.ruler.before('inline', 'callouts', (state: StateCore) => {
+		const tokens = state.tokens;
+		for (let i = 0; i < tokens.length - 2; i++) {
+			if (tokens[i].type !== 'blockquote_open' || tokens[i + 1].type !== 'paragraph_open') continue;
+			const inline = tokens[i + 2];
+			const m = /^\[!(\w+)\][+-]?[ \t]*(.*)(?:\n|$)/.exec(inline.content);
+			if (!m) continue;
+			const kind = m[1].toLowerCase();
+			const known = CALLOUTS.includes(kind);
+			const title = m[2].trim() || (known ? t(`callout.${kind}` as Key) : m[1]);
+			tokens[i].attrJoin('class', `callout callout-${known ? kind : 'note'}`);
+			inline.content = inline.content.slice(m[0].length);
+			const titleTok = new state.Token('html_block', '', 0);
+			// Custom titles are Markdown too (emoji, **bold**, `code`, [[links]]).
+			titleTok.content = `<div class="callout-title">${md.renderInline(title, state.env)}</div>\n`;
+			tokens.splice(i + 1, 0, titleTok);
+		}
+	});
+}
+
+// ---------- links, images, mermaid ----------
+
+function vaultLinks(md: MarkdownIt) {
+	const defaultLinkOpen: RendererRule =
+		md.renderer.rules.link_open ?? ((tokens, idx, opts, _env, self) => self.renderToken(tokens, idx, opts));
+	md.renderer.rules.link_open = rule((tokens, idx, opts, env, self) => {
+		const tok = tokens[idx];
+		const href = String(tok.attrGet('href') ?? '');
+		if (isExternal(href)) {
+			tok.attrSet('data-external', href);
+		} else if (href.startsWith('#')) {
+			tok.attrSet('data-heading', slugify(decodeURIComponent(href.slice(1))));
+			tok.attrSet('href', '#');
+		} else {
+			const [file, frag] = href.split('#');
+			const resolved = file ? env.index.resolveRelative(file, env.path) : env.path;
+			if (resolved) tok.attrSet('data-note', resolved);
+			else tok.attrSet('class', 'missing');
+			if (frag) tok.attrSet('data-heading', slugify(decodeURIComponent(frag)));
+			tok.attrSet('href', '#');
+		}
+		return defaultLinkOpen(tokens, idx, opts, env as never, self);
+	});
+
+	const defaultImage = md.renderer.rules.image!;
+	md.renderer.rules.image = rule((tokens, idx, opts, env, self) => {
+		const tok = tokens[idx];
+		tok.attrSet('src', resolveAsset(String(tok.attrGet('src') ?? ''), env));
+		return defaultImage(tokens, idx, opts, env as never, self);
+	});
+
+	const defaultFence = md.renderer.rules.fence!;
+	md.renderer.rules.fence = rule((tokens, idx, opts, env, self) => {
+		const tok = tokens[idx];
+		const lang = tok.info.trim().split(/\s+/)[0];
+		if (lang.toLowerCase() === 'mermaid') {
+			return fold('diagram', t('fold.diagram'), `<pre class="mermaid">${esc(tok.content)}</pre>`);
+		}
+		return fold('code', lang || t('fold.code'), defaultFence(tokens, idx, opts, env as never, self));
+	});
+}
+
+// ---------- collapsible code blocks, diagrams and images ----------
+
+/** Wraps a block in an open <details> so the reader can fold it away. */
+function fold(kind: 'code' | 'diagram' | 'image', label: string, inner: string): string {
+	return `<details class="fold fold-${kind}" open><summary>${esc(label)}</summary>${inner}</details>\n`;
+}
+
+/** A paragraph holding only images (the usual `![alt](img.png)` line) becomes a fold;
+ *  images inside running text stay as they are. */
+function imageFolds(md: MarkdownIt) {
+	md.core.ruler.push('image_folds', (state: StateCore) => {
+		const tokens = state.tokens;
+		for (let i = 0; i + 2 < tokens.length; i++) {
+			const open = tokens[i];
+			if (open.type !== 'paragraph_open' || open.hidden) continue;
+			const parts = (tokens[i + 1].children ?? []).filter(
+				(c) => !(c.type === 'softbreak' || c.type === 'hardbreak' || (c.type === 'text' && !c.content.trim()))
+			);
+			if (!parts.length || !parts.every((c) => c.type === 'image' || c.type === 'wikiembed')) continue;
+			const first = parts[0];
+			const alt =
+				first.type === 'image'
+					? first.content
+					: ((first.meta as unknown as WikiMeta).label ?? '');
+			const [before, after] = fold('image', alt.trim() || t('fold.image'), '\u0000').split('\u0000');
+			const start = new state.Token('html_block', '', 0);
+			start.content = before;
+			const end = new state.Token('html_block', '', 0);
+			end.content = after;
+			tokens[i] = start;
+			tokens[i + 2] = end;
+		}
+	});
+}
+
+const md: MarkdownIt = new MarkdownItCtor({
+	html: true,
+	linkify: true,
+	typographer: true,
+	highlight(code, lang) {
+		const language = lang && hljs.getLanguage(lang) ? lang : null;
+		try {
+			const out = language
+				? hljs.highlight(code, { language, ignoreIllegals: true }).value
+				: esc(code);
+			return `<pre class="hljs"><code>${out}</code></pre>`;
+		} catch {
+			return '';
+		}
+	}
+})
+	.use(footnote)
+	.use(taskLists, { label: true })
+	.use(emoji, { shortcuts: {} }) // GitHub :shortcodes: only, no :) → 😃
+	.use(wikiLinks)
+	.use(callouts)
+	.use(headingIds)
+	.use(vaultLinks)
+	.use(imageFolds);
+
+// Allow the Tauri asset protocol (asset://, http://asset.localhost) for local images.
+const ALLOWED_URI =
+	/^(?:(?:(?:f|ht)tps?|mailto|tel|asset):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
+
+export function renderMarkdown(
+	source: string,
+	env: Omit<RenderEnv, 'headings'>
+): { html: string; headings: Heading[] } {
+	const fullEnv: RenderEnv = { ...env, headings: [] };
+	const raw = md.render(stripFrontmatter(source), fullEnv as never);
+	const html = DOMPurify.sanitize(raw, { ALLOWED_URI_REGEXP: ALLOWED_URI });
+	return { html, headings: fullEnv.headings };
+}
+
+/** YAML front matter (`---` … `---` at the top) is metadata, not content. */
+export function stripFrontmatter(source: string): string {
+	return source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
+}
+
+/** First part of a note, cut at a paragraph boundary, for hover previews. */
+export function previewSource(source: string, max = 1500): string {
+	const body = stripFrontmatter(source);
+	if (body.length <= max) return body;
+	const cut = body.lastIndexOf('\n\n', max);
+	return body.slice(0, cut > 200 ? cut : max) + '\n\n…';
+}
+
+/** Notes a note links to (wiki links and relative .md links), using the same
+ *  parser and resolution as the renderer. `missing` are new-note paths for
+ *  unresolved [[links]]. */
+export function extractLinks(
+	source: string,
+	path: string,
+	index: LinkIndex
+): { links: string[]; missing: string[] } {
+	const env: RenderEnv = { path, index, assetUrl: () => '', headings: [] };
+	const tokens = md.parse(stripFrontmatter(source), env as never);
+	const links = new Set<string>();
+	const missing = new Set<string>();
+	const visit = (list: Token[]) => {
+		for (const tok of list) {
+			if (tok.children) visit(tok.children);
+			if (tok.type === 'wikilink') {
+				const { target } = tok.meta as unknown as WikiMeta;
+				if (!target) continue;
+				const resolved = index.resolveWiki(target, path);
+				if (resolved) links.add(resolved);
+				else missing.add(index.newNotePath(target, path) ?? target);
+			} else if (tok.type === 'link_open') {
+				const href = String(tok.attrGet('href') ?? '');
+				if (!href || isExternal(href) || href.startsWith('#')) continue;
+				const resolved = index.resolveRelative(href.split('#')[0], path);
+				if (resolved) links.add(resolved);
+			}
+		}
+	};
+	visit(tokens);
+	links.delete(path);
+	return { links: [...links], missing: [...missing] };
+}

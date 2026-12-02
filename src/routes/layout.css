@@ -1,0 +1,402 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn-svelte/tailwind.css';
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/400-italic.css';
+@import '@fontsource/ibm-plex-sans/500.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/ibm-plex-sans/700.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+
+@custom-variant dark (&:is(.dark *));
+@plugin '@tailwindcss/typography';
+
+/* Theme "Gris y azul petróleo". Light is the default, `.dark` overrides. */
+:root {
+	--background: #f3f5f6;
+	--foreground: #343c44;
+	--heading: #1c252d;
+	--card: #ffffff;
+	--card-foreground: #343c44;
+	--popover: #ffffff;
+	--popover-foreground: #343c44;
+	--primary: #476779;
+	--primary-foreground: #ffffff;
+	--secondary: #f0f3f5;
+	--secondary-foreground: #343c44;
+	--muted: #f0f3f5;
+	--muted-foreground: #687581;
+	--accent: #e2e8ec;
+	--accent-foreground: #1c252d;
+	--destructive: #b4413a;
+	--border: #dee3e8;
+	--input: #dee3e8;
+	--ring: #476779;
+	--link: #476779;
+	--tertiary: #a17b52;
+	--nested: #718a99;
+	--header: #273640;
+	--header-fg: #eaf0f3;
+	--tab-active: #273640;
+	--tab-active-fg: #b4cbd8;
+	--code-bg: #ebf0f3;
+	--code-fg: #36566a;
+	--radius: 4px;
+	--sidebar: #ffffff;
+	--sidebar-foreground: #343c44;
+	--sidebar-primary: #476779;
+	--sidebar-primary-foreground: #ffffff;
+	--sidebar-accent: #e8eef1;
+	--sidebar-accent-foreground: #36566a;
+	--sidebar-border: #dee3e8;
+	--sidebar-ring: #476779;
+	--chart-1: #476779;
+	--chart-2: #a17b52;
+	--chart-3: #718a99;
+	--chart-4: #36566a;
+	--chart-5: #687581;
+}
+
+.dark {
+	--background: #171c21;
+	--foreground: #ced6dc;
+	--heading: #eff3f6;
+	--card: #202830;
+	--card-foreground: #ced6dc;
+	--popover: #202830;
+	--popover-foreground: #ced6dc;
+	--primary: #82afc3;
+	--primary-foreground: #172027;
+	--secondary: #26323b;
+	--secondary-foreground: #ced6dc;
+	--muted: #26323b;
+	--muted-foreground: #a2afb9;
+	--accent: #2d3b45;
+	--accent-foreground: #eff3f6;
+	--destructive: #e0756d;
+	--border: #37444e;
+	--input: #37444e;
+	--ring: #82afc3;
+	--link: #9dc1d3;
+	--tertiary: #d5b68d;
+	--nested: #a8c2cf;
+	--header: #10171d;
+	--header-fg: #e7edf1;
+	--tab-active: #10171d;
+	--tab-active-fg: #b4cbd8;
+	--code-bg: #26323b;
+	--code-fg: #b4cbd8;
+	--sidebar: #171c21;
+	--sidebar-foreground: #ced6dc;
+	--sidebar-primary: #82afc3;
+	--sidebar-primary-foreground: #172027;
+	--sidebar-accent: #293943;
+	--sidebar-accent-foreground: #b4cbd8;
+	--sidebar-border: #37444e;
+	--sidebar-ring: #82afc3;
+	--chart-1: #82afc3;
+	--chart-2: #d5b68d;
+	--chart-3: #a8c2cf;
+	--chart-4: #b4cbd8;
+	--chart-5: #a2afb9;
+}
+
+@theme inline {
+	--font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+	--font-mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+	--color-heading: var(--heading);
+	--color-link: var(--link);
+	--color-tertiary: var(--tertiary);
+	--color-nested: var(--nested);
+	--color-header: var(--header);
+	--color-header-fg: var(--header-fg);
+	--color-tab-active: var(--tab-active);
+	--color-tab-active-fg: var(--tab-active-fg);
+	--color-code-bg: var(--code-bg);
+	--color-code-fg: var(--code-fg);
+	--color-sidebar-ring: var(--sidebar-ring);
+	--color-sidebar-border: var(--sidebar-border);
+	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+	--color-sidebar-primary: var(--sidebar-primary);
+	--color-sidebar-foreground: var(--sidebar-foreground);
+	--color-sidebar: var(--sidebar);
+	--color-chart-5: var(--chart-5);
+	--color-chart-4: var(--chart-4);
+	--color-chart-3: var(--chart-3);
+	--color-chart-2: var(--chart-2);
+	--color-chart-1: var(--chart-1);
+	--color-ring: var(--ring);
+	--color-input: var(--input);
+	--color-border: var(--border);
+	--color-destructive: var(--destructive);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-accent: var(--accent);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-muted: var(--muted);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-secondary: var(--secondary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-primary: var(--primary);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-popover: var(--popover);
+	--color-card-foreground: var(--card-foreground);
+	--color-card: var(--card);
+	--color-foreground: var(--foreground);
+	--color-background: var(--background);
+	--radius-sm: calc(var(--radius) * 0.6);
+	--radius-md: calc(var(--radius) * 0.8);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) * 1.4);
+	--radius-2xl: calc(var(--radius) * 1.8);
+	--radius-3xl: calc(var(--radius) * 2.2);
+	--radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+	body {
+		@apply bg-background text-foreground;
+	}
+	html {
+		@apply font-sans;
+	}
+}
+
+/* ---------- Markdown reading styles ---------- */
+
+.markdown {
+	/* Reading text: same font as the UI, 11.5pt (≈10.4pt at the default 0.9 zoom), line-height 1.65, no max measure. */
+	--tw-prose-body: var(--foreground);
+	--tw-prose-headings: var(--heading);
+	--tw-prose-lead: var(--foreground);
+	--tw-prose-links: var(--link);
+	--tw-prose-bold: var(--heading);
+	--tw-prose-counters: var(--nested);
+	--tw-prose-bullets: var(--nested);
+	--tw-prose-hr: var(--border);
+	--tw-prose-quotes: var(--foreground);
+	--tw-prose-quote-borders: var(--nested);
+	--tw-prose-captions: var(--muted-foreground);
+	--tw-prose-code: var(--code-fg);
+	--tw-prose-pre-code: var(--code-fg);
+	--tw-prose-pre-bg: var(--code-bg);
+	--tw-prose-th-borders: var(--border);
+	--tw-prose-td-borders: var(--border);
+	--callout-note: var(--primary);
+	--callout-tip: var(--nested);
+	--callout-important: var(--link);
+	--callout-warning: var(--tertiary);
+	--callout-caution: var(--destructive);
+	--hl-keyword: var(--primary);
+	--hl-string: var(--tertiary);
+	--hl-number: var(--nested);
+	--hl-comment: var(--muted-foreground);
+	--hl-title: var(--heading);
+	--hl-attr: var(--code-fg);
+	--hl-builtin: var(--link);
+	font-size: 11.5pt;
+	line-height: 1.65;
+	max-width: none;
+}
+
+/* Vertical rhythm: tighter than Tailwind Typography's defaults so a smaller
+   reading size doesn't float in white space. */
+.markdown :where(p, ul, ol, blockquote, table, pre, details.fold) { margin: 0.75em 0; }
+.markdown :where(li) { margin: 0.2em 0; }
+.markdown :where(li > p) { margin: 0.2em 0; }
+.markdown :where(ul ul, ul ol, ol ul, ol ol) { margin: 0.2em 0; }
+.markdown h1 { font-size: 1.75em; margin: 0 0 0.6em; line-height: 1.25; }
+.markdown h2 { font-size: 1.35em; margin: 1.6em 0 0.5em; line-height: 1.3; }
+.markdown h3 { font-size: 1.12em; margin: 1.3em 0 0.4em; line-height: 1.35; }
+.markdown h4 { font-size: 1em; margin: 1.1em 0 0.3em; }
+.markdown :where(h1, h2, h3, h4) + * { margin-top: 0; }
+.markdown hr { margin: 1.75em 0; }
+.markdown img { margin: 0.5em 0; }
+
+/* Folds: code blocks, diagrams and image paragraphs can be collapsed. */
+.markdown details.fold > summary {
+	display: flex;
+	align-items: center;
+	gap: 0.45em;
+	cursor: pointer;
+	list-style: none;
+	user-select: none;
+	font-size: 0.8em;
+	color: var(--muted-foreground);
+	padding: 0.2em 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.markdown details.fold > summary::-webkit-details-marker { display: none; }
+.markdown details.fold > summary::before {
+	content: '';
+	flex: none;
+	width: 0.42em;
+	height: 0.42em;
+	border-right: 1.5px solid currentColor;
+	border-bottom: 1.5px solid currentColor;
+	transform: rotate(-45deg);
+	transition: transform 0.15s;
+}
+.markdown details.fold[open] > summary::before { transform: rotate(45deg); }
+.markdown details.fold > summary:hover { color: var(--foreground); }
+
+/* Code: the summary is a header bar glued to the block. */
+.markdown details.fold-code > summary {
+	font-family: var(--font-mono);
+	background: var(--code-bg);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	padding: 0.3em 0.8em;
+}
+.markdown details.fold-code[open] > summary { border-radius: var(--radius) var(--radius) 0 0; border-bottom: 0; }
+.markdown details.fold-code > pre.hljs { margin: 0; border-radius: 0 0 var(--radius) var(--radius); }
+.markdown details.fold-diagram > pre.mermaid { margin: 0.25em 0 0; }
+
+/* Hover preview card: a compact version of the reader. */
+.markdown.note-preview {
+	font-size: 10pt;
+	line-height: 1.5;
+}
+.markdown.note-preview h1 { font-size: 1.35em; margin: 0 0 0.5em; }
+.markdown.note-preview h2 { font-size: 1.15em; margin: 1em 0 0.4em; }
+.markdown.note-preview :where(h3, h4) { font-size: 1em; margin: 0.8em 0 0.3em; }
+.markdown.note-preview :where(p, ul, ol, pre, blockquote, table) { margin: 0.5em 0; }
+.markdown.note-preview img { max-height: 8rem; }
+
+.markdown :where(h1, h2, h3, h4) {
+	scroll-margin-top: 1.5rem;
+	color: var(--heading);
+}
+.markdown h1 {
+	border-bottom: 1px solid var(--border);
+	padding-bottom: 0.3em;
+}
+.markdown h2 {
+	border-bottom: 1px solid var(--border);
+	padding-bottom: 0.2em;
+}
+
+/* Links: internal in the link colour, missing ones red (like Wikipedia). */
+.markdown a {
+	color: var(--link);
+	font-weight: 500;
+	text-decoration: none;
+	cursor: pointer;
+}
+.markdown a:hover {
+	text-decoration: underline;
+}
+.markdown a.missing {
+	color: var(--destructive);
+}
+.markdown a[data-external]::after {
+	content: '↗';
+	font-size: 0.75em;
+	margin-left: 0.1em;
+	opacity: 0.7;
+}
+
+.markdown img {
+	border-radius: var(--radius);
+	max-width: 100%;
+}
+
+.markdown blockquote {
+	border-left-width: 2px;
+}
+
+/* Callouts: > [!NOTE] */
+.markdown blockquote.callout {
+	--c: var(--callout-note);
+	border-left: 3px solid var(--c);
+	background: color-mix(in srgb, var(--c) 9%, transparent);
+	border-radius: var(--radius);
+	padding: 0.6em 1em;
+	font-style: normal;
+	quotes: none;
+}
+.markdown blockquote.callout p:first-of-type::before,
+.markdown blockquote.callout p:last-of-type::after {
+	content: none;
+}
+.markdown blockquote.callout > p:empty {
+	display: none;
+}
+.markdown .callout-title {
+	color: var(--c);
+	font-weight: 600;
+	margin-bottom: 0.25em;
+}
+.markdown .callout-tip { --c: var(--callout-tip); }
+.markdown .callout-important { --c: var(--callout-important); }
+.markdown .callout-warning, .markdown .callout-example { --c: var(--callout-warning); }
+.markdown .callout-caution, .markdown .callout-danger { --c: var(--callout-caution); }
+.markdown .callout-quote { --c: var(--muted-foreground); }
+
+/* Code */
+.markdown :where(code, pre) {
+	font-family: var(--font-mono);
+}
+.markdown pre.hljs {
+	background: var(--code-bg);
+	color: var(--code-fg);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	font-size: 0.85em;
+}
+.markdown :not(pre) > code {
+	background: var(--code-bg);
+	color: var(--code-fg);
+	border-radius: var(--radius);
+	padding: 0.15em 0.35em;
+	font-weight: 400;
+}
+.markdown :not(pre) > code::before,
+.markdown :not(pre) > code::after {
+	content: none;
+}
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type, .hljs-doctag { color: var(--hl-keyword); font-weight: 500; }
+.hljs-string, .hljs-regexp, .hljs-meta .hljs-string, .hljs-addition { color: var(--hl-string); }
+.hljs-number, .hljs-variable, .hljs-template-variable, .hljs-symbol, .hljs-bullet { color: var(--hl-number); }
+.hljs-comment, .hljs-quote, .hljs-deletion { color: var(--hl-comment); font-style: italic; }
+.hljs-title, .hljs-section, .hljs-title.function_ { color: var(--hl-title); }
+.hljs-attr, .hljs-attribute, .hljs-property, .hljs-params { color: var(--hl-attr); }
+.hljs-built_in, .hljs-name, .hljs-tag, .hljs-selector-class, .hljs-selector-id, .hljs-meta { color: var(--hl-builtin); }
+
+/* Mermaid diagrams */
+.markdown pre.mermaid {
+	background: var(--card);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	display: flex;
+	justify-content: center;
+	color: var(--foreground);
+}
+
+/* Task lists */
+.markdown .task-list-item {
+	list-style: none;
+}
+.markdown .task-list-item input {
+	accent-color: var(--primary);
+	margin: 0 0.5em 0 -1.4em;
+	vertical-align: middle;
+}
+
+/* Footnotes */
+.markdown .footnotes {
+	font-size: 0.875em;
+	color: var(--muted-foreground);
+}
+
+.markdown mark {
+	background: color-mix(in srgb, var(--tertiary) 25%, transparent);
+	color: inherit;
+}

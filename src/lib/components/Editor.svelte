@@ -2,18 +2,36 @@
 	// Raw Markdown editor (CodeMirror 6). The parent owns the text.
 	import { onMount } from 'svelte';
 	import { EditorView, basicSetup } from 'codemirror';
-	import { EditorState } from '@codemirror/state';
+	import { EditorState, Prec } from '@codemirror/state';
+	import { keymap } from '@codemirror/view';
+	import { toast } from 'svelte-sonner';
 	import { markdown } from '@codemirror/lang-markdown';
 	import { languages } from '@codemirror/language-data';
 	import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 	import { tags } from '@lezer/highlight';
 	import { emojiCompletions } from '$lib/editor/emoji';
+	import { wikiCompletions } from '$lib/editor/wikilinks';
+	import { formatKeymap, linkOnPaste } from '$lib/editor/format';
+	import { isImage, saveAttachment } from '$lib/editor/attachments';
+	import { renderMarkdown } from '$lib/markdown/render';
+	import { notes } from '$lib/notes.svelte';
+	import { errorText, t } from '$lib/i18n.svelte';
 
 	let {
 		value,
 		docKey,
-		onChange
-	}: { value: string; docKey: string; onChange: (text: string) => void } = $props();
+		path,
+		onChange,
+		onScrollLine
+	}: {
+		value: string;
+		docKey: string;
+		/** Vault path of the note being edited (for links and pasted images). */
+		path: string;
+		onChange: (text: string) => void;
+		/** The (fractional, 1-based) source line at the top of the editor, on user scroll. */
+		onScrollLine?: (line: number) => void;
+	} = $props();
 
 	let host: HTMLDivElement;
 	let view: EditorView | undefined;
@@ -95,6 +113,59 @@
 		{ tag: [tags.propertyName, tags.attributeName], color: 'var(--code-fg)' }
 	]);
 
+	const wikiSource = wikiCompletions({
+		files: () => notes.files,
+		index: () => notes.index,
+		current: () => path,
+		headings: async (p) =>
+			renderMarkdown(await notes.read(p), { path: p, index: notes.index, assetUrl: () => '' }).headings.map(
+				(h) => h.text
+			)
+	});
+
+	/** Save image files and insert their links at `pos` (or the selection). */
+	async function insertImages(view: EditorView, files: File[], pos?: number) {
+		try {
+			const links: string[] = [];
+			for (const f of files) links.push(await saveAttachment(f, path));
+			const text = links.join('\n');
+			const at = pos ?? view.state.selection.main.from;
+			const to = pos === undefined ? view.state.selection.main.to : at;
+			view.dispatch({
+				changes: { from: at, to, insert: text },
+				selection: { anchor: at + text.length },
+				userEvent: 'input.paste'
+			});
+			toast.success(t('editor.imageSaved', { n: String(files.length) }));
+		} catch (err) {
+			toast.error(errorText(err));
+		}
+	}
+
+	const pasteAndDrop = EditorView.domEventHandlers({
+		paste(e, view) {
+			const files = [...(e.clipboardData?.files ?? [])].filter(isImage);
+			if (files.length) {
+				e.preventDefault();
+				insertImages(view, files);
+				return true;
+			}
+			const tr = linkOnPaste(view.state, e.clipboardData?.getData('text/plain') ?? '');
+			if (!tr) return false;
+			e.preventDefault();
+			view.dispatch(tr, { userEvent: 'input.paste' });
+			return true;
+		},
+		drop(e, view) {
+			const files = [...(e.dataTransfer?.files ?? [])].filter(isImage);
+			if (!files.length) return false;
+			e.preventDefault();
+			const pos = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? undefined;
+			insertImages(view, files, pos);
+			return true;
+		}
+	});
+
 	function makeState(doc: string) {
 		return EditorState.create({
 			doc,
@@ -104,7 +175,12 @@
 				EditorView.lineWrapping,
 				theme,
 				syntaxHighlighting(highlight),
-				EditorState.languageData.of(() => [{ autocomplete: emojiCompletions }]),
+				EditorState.languageData.of(() => [
+					{ autocomplete: emojiCompletions },
+					{ autocomplete: wikiSource }
+				]),
+				Prec.high(keymap.of(formatKeymap)),
+				pasteAndDrop,
 				EditorView.updateListener.of((u) => {
 					if (u.docChanged) onChange(u.state.doc.toString());
 				})
@@ -112,11 +188,45 @@
 		});
 	}
 
+	// ---------- scroll sync with the preview ----------
+	/** Set while we scroll programmatically, so it isn't reported back. */
+	let syncing = false;
+
+	/** Top padding of the content (see `.cm-content` in the theme). */
+	const PAD = 16;
+
+	function topLine(v: EditorView): number {
+		const y = Math.max(0, v.scrollDOM.scrollTop - PAD);
+		const block = v.lineBlockAtHeight(y);
+		const line = v.state.doc.lineAt(block.from).number;
+		return line + (block.height ? Math.min(1, (y - block.top) / block.height) : 0);
+	}
+
+	/** Scroll so that (fractional, 1-based) `line` is at the top. */
+	export function scrollToLine(line: number) {
+		if (!view) return;
+		const doc = view.state.doc;
+		const n = Math.min(Math.max(1, Math.floor(line)), doc.lines);
+		const block = view.lineBlockAt(doc.line(n).from);
+		const top = block.top + (line - n) * block.height + (line > 1 ? PAD : 0);
+		if (Math.abs(view.scrollDOM.scrollTop - top) < 2) return;
+		syncing = true;
+		view.scrollDOM.scrollTop = top;
+		requestAnimationFrame(() => (syncing = false));
+	}
+
 	onMount(() => {
 		loadedKey = docKey;
 		view = new EditorView({ state: makeState(value), parent: host });
 		view.focus();
-		return () => view?.destroy();
+		const onScroll = () => {
+			if (!syncing && view) onScrollLine?.(topLine(view));
+		};
+		view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
+		return () => {
+			view?.scrollDOM.removeEventListener('scroll', onScroll);
+			view?.destroy();
+		};
 	});
 
 	// A different note was opened: replace the document (fresh undo history).

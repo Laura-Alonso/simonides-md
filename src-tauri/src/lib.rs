@@ -23,6 +23,7 @@ pub fn run() {
             notes::notes_read_all,
             notes::notes_write,
             notes::notes_rename,
+            notes::attachment_save,
             sync::sync_status,
             sync::sync_run,
         ])

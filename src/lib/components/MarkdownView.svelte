@@ -13,8 +13,16 @@
 	let {
 		source,
 		path,
-		onHeadings
-	}: { source: string; path: string; onHeadings?: (h: Heading[]) => void } = $props();
+		onHeadings,
+		onRendered
+	}: {
+		source: string;
+		path: string;
+		onHeadings?: (h: Heading[]) => void;
+		/** After each render: once the HTML is in (`settled` false), and again
+		 *  when diagrams and images have finished and the height is final. */
+		onRendered?: (settled: boolean) => void;
+	} = $props();
 
 	let el = $state<HTMLElement>();
 
@@ -42,6 +50,7 @@
 		tick().then(async () => {
 			const root = el;
 			if (!root) return;
+			onRendered?.(false);
 			try {
 				await renderMermaid(root, isDark);
 				await Promise.all(
@@ -50,7 +59,10 @@
 					)
 				);
 			} finally {
-				if (seq === renderSeq) root.style.minHeight = '';
+				if (seq === renderSeq) {
+					root.style.minHeight = '';
+					onRendered?.(true);
+				}
 			}
 		});
 	});

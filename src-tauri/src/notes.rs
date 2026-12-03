@@ -122,6 +122,68 @@ pub fn notes_rename(app: AppHandle, from: String, to: String) -> Result<()> {
     rename_in(&root(&app)?, &from, &to)
 }
 
+const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"];
+
+/// First free path for `rel`: `img.png`, else `img-1.png`, `img-2.png`…
+fn free_path(root: &Path, rel: &str) -> Result<String> {
+    if !resolve(root, rel)?.exists() {
+        return Ok(rel.to_string());
+    }
+    let (stem, ext) = match rel.rfind('.') {
+        Some(i) if i > rel.rfind('/').map_or(0, |s| s + 1) => (&rel[..i], &rel[i..]),
+        _ => (rel, ""),
+    };
+    (1..10_000)
+        .map(|n| format!("{stem}-{n}{ext}"))
+        .find(|p| resolve(root, p).map(|f| !f.exists()).unwrap_or(false))
+        .ok_or_else(|| Error::PathExists(rel.to_string()))
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Save an image pasted or dropped into the editor. The body is the raw file;
+/// the `path` header is the wanted vault-relative path (percent-encoded).
+/// Never overwrites: returns the path actually written.
+#[tauri::command]
+pub fn attachment_save(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err(Error::Other("Expected the image bytes".into()));
+    };
+    let rel = request
+        .headers()
+        .get("path")
+        .and_then(|v| v.to_str().ok())
+        .and_then(percent_decode)
+        .ok_or_else(|| Error::Other("Missing attachment path".into()))?;
+    let ext = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if !IMAGE_EXTENSIONS.contains(&ext.as_str()) {
+        return Err(Error::Other(format!("Not an image: {rel}")));
+    }
+    let root = root(&app)?;
+    let rel = free_path(&root, &rel)?;
+    let file = resolve(&root, &rel)?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(file, data)?;
+    Ok(rel)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +232,24 @@ mod tests {
             .collect();
         assert!(names.contains(&"B.md".to_string()), "{names:?}");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn free_path_never_overwrites() {
+        let root = temp_vault();
+        assert_eq!(free_path(&root, "new.md").unwrap(), "new.md");
+        assert_eq!(free_path(&root, "b.md").unwrap(), "b-1.md");
+        std::fs::write(root.join("b-1.md"), "").unwrap();
+        assert_eq!(free_path(&root, "b.md").unwrap(), "b-2.md");
+        assert_eq!(free_path(&root, "folder/a.md").unwrap(), "folder/a-1.md");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn percent_decoding() {
+        assert_eq!(percent_decode("a%2Fb%20c.png").as_deref(), Some("a/b c.png"));
+        assert_eq!(percent_decode("%C3%B1.png").as_deref(), Some("ñ.png"));
+        assert_eq!(percent_decode("%zz"), None);
     }
 
     #[test]

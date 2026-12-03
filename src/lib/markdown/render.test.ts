@@ -76,7 +76,7 @@ describe('extractLinks', () => {
 
 	it('makes code blocks, diagrams and image-only paragraphs collapsible', () => {
 		const code = html('```ts\nconst a = 1;\n```');
-		expect(code).toMatch(/<details class="fold fold-code" open=""><summary>ts<\/summary><pre class="hljs">/);
+		expect(code).toMatch(/<details class="fold fold-code" open="" data-line="1"><summary>ts<\/summary><pre class="hljs">/);
 		expect(html('```mermaid\ngraph TD; A-->B\n```')).toContain('class="fold fold-diagram"');
 		const img = html('![A cat](cat.png)');
 		expect(img).toContain('class="fold fold-image"');
@@ -101,5 +101,20 @@ describe('extractLinks', () => {
 		const out = html('## 2.9. 🔴 Imprescindible: elegir el `identifier` definitivo\n\n[ir](#29--imprescindible-elegir-el-identifier-definitivo)');
 		expect(out).toContain('id="29--imprescindible-elegir-el-identifier-definitivo"');
 		expect(out).toContain('data-heading="29--imprescindible-elegir-el-identifier-definitivo"');
+	});
+});
+
+describe('source lines', () => {
+	it('marks blocks with their line, counting front matter', async () => {
+		const { renderMarkdown } = await import('./render');
+		const { LinkIndex } = await import('./links');
+		const { html } = renderMarkdown('---\ntitle: x\n---\n# Intro\n\ntext\n\n```js\nx\n```\n', {
+			path: 'a.md',
+			index: new LinkIndex(['a.md']),
+			assetUrl: (p) => p
+		});
+		expect(html).toContain('<h1 id="intro" data-line="4">');
+		expect(html).toContain('<p data-line="6">');
+		expect(html).toMatch(/<details[^>]*data-line="8"/);
 	});
 });

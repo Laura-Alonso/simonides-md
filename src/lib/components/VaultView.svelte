@@ -30,6 +30,7 @@
 	import Sun from '@lucide/svelte/icons/sun';
 	import Moon from '@lucide/svelte/icons/moon';
 	import type { Pane } from 'paneforge';
+	import { previewScrollToLine, previewTopLine } from '$lib/scrollsync';
 
 	let {
 		vault,
@@ -65,6 +66,33 @@
 	let findBar = $state<FindBar>();
 	let readerScroller = $state<HTMLElement>();
 	let previewScroller = $state<HTMLElement>();
+
+	// ---------- editor ↔ preview scroll sync ----------
+	let editor = $state<Editor>();
+	/** The pane the user is scrolling (the other one follows). */
+	let driver: 'editor' | 'preview' = 'editor';
+	/** Source line at the top of the editor, to keep the preview there after re-renders. */
+	let editorLine = 1;
+	let ignorePreviewScroll = false;
+	const lineCount = () => notes.content.split('\n').length;
+
+	function alignPreview() {
+		if (!previewScroller) return;
+		ignorePreviewScroll = true;
+		previewScrollToLine(previewScroller, editorLine, lineCount());
+		requestAnimationFrame(() => (ignorePreviewScroll = false));
+	}
+
+	function onEditorScroll(line: number) {
+		editorLine = line;
+		if (driver === 'editor') alignPreview();
+	}
+
+	function onPreviewScroll() {
+		if (ignorePreviewScroll || driver !== 'preview' || !previewScroller) return;
+		editorLine = previewTopLine(previewScroller, lineCount());
+		editor?.scrollToLine(editorLine);
+	}
 
 	/** A ⌘K result: open the note and highlight the searched words in it. */
 	function pickResult(path: string, query: string, here: boolean) {
@@ -416,17 +444,37 @@
 			{:else if notes.editing}
 				<Resizable.PaneGroup direction="horizontal">
 					<Resizable.Pane defaultSize={50} minSize={25} class="border-r">
-						<Editor
-							value={notes.content}
-							docKey={`${notes.current}#${notes.revision}`}
-							onChange={(text) => notes.edit(text)}
-						/>
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<div
+							class="h-full"
+							onpointerenter={() => (driver = 'editor')}
+							onkeydown={() => (driver = 'editor')}
+						>
+							<Editor
+								bind:this={editor}
+								value={notes.content}
+								docKey={`${notes.current}#${notes.revision}`}
+								path={notes.current}
+								onChange={(text) => notes.edit(text)}
+								onScrollLine={onEditorScroll}
+							/>
+						</div>
 					</Resizable.Pane>
 					<Resizable.Handle />
 					<Resizable.Pane defaultSize={50} minSize={25}>
 						<div class="relative h-full">
-							<div bind:this={previewScroller} class="h-full overflow-y-auto px-8 py-6">
-								<MarkdownView source={notes.content} path={notes.current} />
+							<!-- svelte-ignore a11y_no_static_element_interactions -->
+							<div
+								bind:this={previewScroller}
+								class="h-full overflow-y-auto px-8 py-6"
+								onpointerenter={() => (driver = 'preview')}
+								onscroll={onPreviewScroll}
+							>
+								<MarkdownView
+									source={notes.content}
+									path={notes.current}
+									onRendered={() => driver === 'editor' && alignPreview()}
+								/>
 							</div>
 							<FindBar
 								bind:this={findBar}

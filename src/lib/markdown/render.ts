@@ -29,6 +29,8 @@ export interface RenderEnv {
 	/** Turns a vault-relative file path into a URL the webview can load. */
 	assetUrl: (vaultPath: string) => string;
 	headings: Heading[];
+	/** Lines removed from the top (front matter), so `data-line` matches the editor. */
+	lineOffset?: number;
 }
 
 const esc = (s: string) =>
@@ -191,18 +193,45 @@ function vaultLinks(md: MarkdownIt) {
 	md.renderer.rules.fence = rule((tokens, idx, opts, env, self) => {
 		const tok = tokens[idx];
 		const lang = tok.info.trim().split(/\s+/)[0];
+		const line = tok.attrGet('data-line') as string | null;
 		if (lang.toLowerCase() === 'mermaid') {
-			return fold('diagram', t('fold.diagram'), `<pre class="mermaid">${esc(tok.content)}</pre>`);
+			return fold('diagram', t('fold.diagram'), `<pre class="mermaid">${esc(tok.content)}</pre>`, line);
 		}
-		return fold('code', lang || t('fold.code'), defaultFence(tokens, idx, opts, env as never, self));
+		return fold('code', lang || t('fold.code'), defaultFence(tokens, idx, opts, env as never, self), line);
+	});
+}
+
+// ---------- source lines (editor ↔ preview scroll sync) ----------
+
+const LINE_TOKENS = new Set([
+	'paragraph_open',
+	'heading_open',
+	'list_item_open',
+	'blockquote_open',
+	'table_open',
+	'tr_open',
+	'fence',
+	'code_block',
+	'hr',
+	'html_block'
+]);
+
+/** Marks each block with `data-line`, the 1-based line where it starts in the note. */
+function sourceLines(md: MarkdownIt) {
+	md.core.ruler.push('source_lines', (state: StateCore) => {
+		const offset = (state.env as unknown as RenderEnv).lineOffset ?? 0;
+		for (const tok of state.tokens) {
+			if (tok.map && LINE_TOKENS.has(tok.type)) tok.attrSet('data-line', String(tok.map[0] + 1 + offset));
+		}
 	});
 }
 
 // ---------- collapsible code blocks, diagrams and images ----------
 
 /** Wraps a block in an open <details> so the reader can fold it away. */
-function fold(kind: 'code' | 'diagram' | 'image', label: string, inner: string): string {
-	return `<details class="fold fold-${kind}" open><summary>${esc(label)}</summary>${inner}</details>\n`;
+function fold(kind: 'code' | 'diagram' | 'image', label: string, inner: string, line?: string | null): string {
+	const at = line ? ` data-line="${esc(line)}"` : '';
+	return `<details class="fold fold-${kind}" open${at}><summary>${esc(label)}</summary>${inner}</details>\n`;
 }
 
 /** A paragraph holding only images (the usual `![alt](img.png)` line) becomes a fold;
@@ -222,7 +251,7 @@ function imageFolds(md: MarkdownIt) {
 				first.type === 'image'
 					? first.content
 					: ((first.meta as unknown as WikiMeta).label ?? '');
-			const [before, after] = fold('image', alt.trim() || t('fold.image'), '\u0000').split('\u0000');
+			const [before, after] = fold('image', alt.trim() || t('fold.image'), '\u0000', open.attrGet('data-line') as string | null).split('\u0000');
 			const start = new state.Token('html_block', '', 0);
 			start.content = before;
 			const end = new state.Token('html_block', '', 0);
@@ -256,6 +285,7 @@ const md: MarkdownIt = new MarkdownItCtor({
 	.use(callouts)
 	.use(headingIds)
 	.use(vaultLinks)
+	.use(sourceLines)
 	.use(imageFolds);
 
 // Allow the Tauri asset protocol (asset://, http://asset.localhost) for local images.
@@ -266,11 +296,15 @@ export function renderMarkdown(
 	source: string,
 	env: Omit<RenderEnv, 'headings'>
 ): { html: string; headings: Heading[] } {
-	const fullEnv: RenderEnv = { ...env, headings: [] };
-	const raw = md.render(stripFrontmatter(source), fullEnv as never);
+	const body = stripFrontmatter(source);
+	const lineOffset = lineCount(source.slice(0, source.length - body.length));
+	const fullEnv: RenderEnv = { ...env, headings: [], lineOffset };
+	const raw = md.render(body, fullEnv as never);
 	const html = DOMPurify.sanitize(raw, { ALLOWED_URI_REGEXP: ALLOWED_URI });
 	return { html, headings: fullEnv.headings };
 }
+
+const lineCount = (s: string) => (s.match(/\n/g) ?? []).length;
 
 /** YAML front matter (`---` … `---` at the top) is metadata, not content. */
 export function stripFrontmatter(source: string): string {

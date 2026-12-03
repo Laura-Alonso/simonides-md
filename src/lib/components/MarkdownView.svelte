@@ -5,10 +5,10 @@
 	import { mode } from 'mode-watcher';
 	import { openUrl } from '@tauri-apps/plugin-opener';
 	import { toast } from 'svelte-sonner';
-	import { renderMarkdown, previewSource, type Heading } from '$lib/markdown/render';
+	import { renderMarkdown, previewSource, sectionOf, type Heading } from '$lib/markdown/render';
 	import { renderMermaid } from '$lib/markdown/mermaid';
 	import { notes } from '$lib/notes.svelte';
-	import { errorText } from '$lib/i18n.svelte';
+	import { errorText, t } from '$lib/i18n.svelte';
 
 	let {
 		source,
@@ -33,6 +33,48 @@
 
 	$effect(() => onHeadings?.(rendered.headings));
 
+	/** Embedded notes deeper than this are shown as a link only. */
+	const MAX_EMBED_DEPTH = 3;
+
+	/** Fill every `![[Note]]` box with that note (or section), nested ones too. */
+	async function fillEmbeds(root: HTMLElement, isCurrent: () => boolean) {
+		for (let depth = 0; depth < MAX_EMBED_DEPTH; depth++) {
+			const boxes = [...root.querySelectorAll<HTMLElement>('.embed[data-embed]:not([data-filled])')];
+			if (!boxes.length) return;
+			await Promise.all(
+				boxes.map(async (box) => {
+					box.dataset.filled = '';
+					const target = box.dataset.embed!;
+					const body = box.querySelector<HTMLElement>(':scope > .embed-body');
+					if (!body) return;
+					// The chain of notes this box sits in: never embed one inside itself.
+					const chain = [path];
+					for (let p = box.parentElement?.closest<HTMLElement>('.embed'); p; p = p.parentElement?.closest('.embed')) {
+						chain.push(p.dataset.embed!);
+					}
+					if (chain.includes(target)) {
+						body.textContent = t('note.embedLoop');
+						body.classList.add('embed-note');
+						return;
+					}
+					try {
+						const text = await notes.read(target);
+						const heading = box.dataset.heading;
+						const source = heading ? sectionOf(text, heading) : text;
+						const { html } = renderMarkdown(
+							source,
+							{ path: target, index: notes.index, assetUrl: notes.assetUrl },
+							{ properties: false }
+						);
+						if (isCurrent()) body.innerHTML = html;
+					} catch {
+						body.textContent = target;
+					}
+				})
+			);
+		}
+	}
+
 	// Every change re-renders the whole note: diagrams are drawn again and
 	// images reload, so for a moment the note is shorter and its scroller would
 	// jump up (very visible while typing in the split editor). Keep the old
@@ -52,6 +94,7 @@
 			if (!root) return;
 			onRendered?.(false);
 			try {
+				await fillEmbeds(root, () => seq === renderSeq);
 				await renderMermaid(root, isDark);
 				await Promise.all(
 					[...root.querySelectorAll('img')].map((img) =>

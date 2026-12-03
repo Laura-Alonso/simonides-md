@@ -259,6 +259,70 @@
 .markdown details.fold-code > pre.hljs { margin: 0; border-radius: 0 0 var(--radius) var(--radius); }
 .markdown details.fold-diagram > pre.mermaid { margin: 0.25em 0 0; }
 
+/* Front matter shown as a folded table of properties. */
+.markdown details.properties {
+	margin: 0 0 1.2em;
+	font-size: 0.85em;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: color-mix(in srgb, var(--muted) 50%, transparent);
+}
+.markdown details.properties > summary {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+	cursor: pointer;
+	list-style: none;
+	user-select: none;
+	padding: 0.35em 0.8em;
+	color: var(--muted-foreground);
+}
+.markdown details.properties > summary::-webkit-details-marker { display: none; }
+.markdown details.properties > summary::before {
+	content: '';
+	width: 0.42em;
+	height: 0.42em;
+	border-right: 1.5px solid currentColor;
+	border-bottom: 1.5px solid currentColor;
+	transform: rotate(-45deg);
+	transition: transform 0.15s;
+}
+.markdown details.properties[open] > summary::before { transform: rotate(45deg); }
+.markdown details.properties > summary:hover { color: var(--foreground); }
+.markdown .prop-count {
+	border-radius: 999px;
+	background: var(--accent);
+	padding: 0 0.5em;
+	font-size: 0.85em;
+}
+.markdown details.properties table { margin: 0; width: 100%; border-top: 1px solid var(--border); }
+.markdown details.properties :where(th, td) { padding: 0.3em 0.8em; vertical-align: top; border: 0; }
+.markdown details.properties th { width: 1%; white-space: nowrap; font-weight: 500; color: var(--muted-foreground); text-align: left; }
+.markdown .prop-item {
+	display: inline-block;
+	margin: 0.1em 0.35em 0.1em 0;
+	padding: 0 0.5em;
+	border-radius: var(--radius);
+	background: var(--accent);
+}
+
+/* ![[Note]]: another note shown inside this one. */
+.markdown .embed {
+	display: block;
+	margin: 0.9em 0;
+	padding: 0.2em 1em 0.4em;
+	border-left: 3px solid var(--nested);
+	border-radius: 0 var(--radius) var(--radius) 0;
+	background: color-mix(in srgb, var(--muted) 40%, transparent);
+}
+.markdown .embed-title { display: block; font-size: 0.8em; padding-top: 0.3em; }
+.markdown .embed-title a { color: var(--muted-foreground); text-decoration: none; }
+.markdown .embed-title a:hover { color: var(--link); }
+.markdown .embed-body { display: block; }
+.markdown .embed-body > :first-child { margin-top: 0.3em; }
+.markdown .embed-body h1 { font-size: 1.35em; }
+.markdown .embed-note { font-size: 0.85em; color: var(--muted-foreground); }
+
 /* Hover preview card: a compact version of the reader. */
 .markdown.note-preview {
 	font-size: 10pt;

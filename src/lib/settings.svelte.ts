@@ -13,11 +13,13 @@ interface Settings {
 	graphShowMissing: boolean;
 	/** Table of contents folded away in the reader. */
 	tocCollapsed: boolean;
+	/** Reading text spans the whole pane instead of a comfortable line length. */
+	fullWidth: boolean;
 	/** Whole-interface zoom (webview zoom factor), changed with ⌘/Ctrl + − / = / 0. */
 	zoom: number;
 }
 
-const defaults: Settings = { autoSync: false, autoSyncMinutes: 5, graphShowMissing: true, tocCollapsed: false, zoom: DEFAULT_ZOOM };
+const defaults: Settings = { autoSync: false, autoSyncMinutes: 5, graphShowMissing: true, tocCollapsed: false, fullWidth: false, zoom: DEFAULT_ZOOM };
 
 function load(): Settings {
 	try {

@@ -13,6 +13,7 @@ function anchors(scroller: HTMLElement, lines: number): Anchor[] {
 	const out: Anchor[] = [{ line: 1, top: 0 }];
 	for (const el of scroller.querySelectorAll<HTMLElement>('article.markdown [data-line]')) {
 		if (!el.offsetParent && el.tagName !== 'DETAILS') continue; // inside a closed fold
+		if (el.closest('.embed-body')) continue; // lines of another note
 		const line = Number(el.dataset.line);
 		const top = el.getBoundingClientRect().top - box.top + scroller.scrollTop;
 		const last = out[out.length - 1];

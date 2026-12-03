@@ -5,7 +5,16 @@
 	import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
 	import TableOfContents from '@lucide/svelte/icons/table-of-contents';
 
-	let { headings, onSelect }: { headings: Heading[]; onSelect: (id: string) => void } = $props();
+	let {
+		headings,
+		active = null,
+		onSelect
+	}: {
+		headings: Heading[];
+		/** Id of the section being read, highlighted. */
+		active?: string | null;
+		onSelect: (id: string) => void;
+	} = $props();
 
 	const shown = $derived(headings.filter((h) => h.level <= 3));
 	const minLevel = $derived(Math.min(...shown.map((h) => h.level)));
@@ -44,7 +53,10 @@
 					<li>
 						<button
 							type="button"
-							class="-ml-px block w-full truncate border-l border-transparent py-0.5 text-left text-muted-foreground hover:border-foreground hover:text-foreground"
+							class="-ml-px block w-full truncate border-l py-0.5 text-left {h.id === active
+								? 'border-primary font-medium text-foreground'
+								: 'border-transparent text-muted-foreground hover:border-foreground hover:text-foreground'}"
+							aria-current={h.id === active ? 'location' : undefined}
 							style:padding-left="{(h.level - minLevel) * 12 + 12}px"
 							onclick={() => onSelect(h.id)}
 						>

@@ -118,3 +118,32 @@ describe('source lines', () => {
 		expect(html).toMatch(/<details[^>]*data-line="8"/);
 	});
 });
+
+describe('properties and embeds', () => {
+	it('shows front matter as a folded table with working links', () => {
+		const out = html('---\nrelated: [[Alpha]]\ntags: [x, y]\n---\nBody');
+		expect(out).toContain('<details class="properties"');
+		expect(out).toContain('<th>related</th>');
+		expect(out).toContain('class="wikilink" data-note="other/Alpha.md"');
+		expect(out).toContain('<span class="prop-item">x</span>');
+		expect(renderMarkdown('---\na: 1\n---\nB', env(), { properties: false }).html).not.toContain('properties');
+	});
+
+	it('embeds notes as blocks and keeps images as images', () => {
+		const out = html('![[Beta#Some Part]]');
+		expect(out).toContain('class="embed" data-embed="topics/deep/Beta.md" data-heading="some-part"');
+		expect(out).not.toContain('<p>');
+		expect(html('![[pic.png]]')).toContain('<img');
+		expect(html('![[Nowhere]]')).toContain('data-missing="Nowhere"');
+	});
+});
+
+describe('sectionOf', () => {
+	it('cuts a note at the next heading of the same level', async () => {
+		const { sectionOf } = await import('./render');
+		const src = '# A\nintro\n## Part one\ntext\n```\n# not a heading\n```\n### Sub\nmore\n## Part two\nend';
+		expect(sectionOf(src, 'part-one')).toBe('## Part one\ntext\n```\n# not a heading\n```\n### Sub\nmore');
+		expect(sectionOf(src, 'part-two')).toBe('## Part two\nend');
+		expect(sectionOf(src, 'missing')).toBe(src);
+	});
+});

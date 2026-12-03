@@ -67,6 +67,9 @@ class Notes {
 	private savedContent = '';
 	private saveTimer: ReturnType<typeof setTimeout> | null = null;
 	private cache = new Map<string, string>();
+	/** Reading position per tab and note (`tabId:path`), so going back or
+	 *  switching tabs returns to where you were. Only for this session. */
+	private scrolls = new Map<string, number>();
 	private allCache: Map<string, string> | null = null;
 	private allVersion = -1;
 
@@ -236,6 +239,16 @@ class Notes {
 		tab.pos++;
 		await this.load(tabPath(tab));
 		this.saveTabs();
+	}
+
+	/** Remember how far the active tab's note is scrolled. */
+	saveScroll(top: number) {
+		if (this.current) this.scrolls.set(`${this.activeId}:${this.current}`, top);
+	}
+
+	/** Where the active tab's note was left, if it was opened before in this tab. */
+	savedScroll(): number | null {
+		return this.current ? (this.scrolls.get(`${this.activeId}:${this.current}`) ?? null) : null;
 	}
 
 	// Open tabs are remembered per vault on this machine (not in the repo).

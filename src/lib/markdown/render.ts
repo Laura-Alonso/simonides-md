@@ -15,6 +15,7 @@ import hljs from 'highlight.js/lib/common';
 import DOMPurify from 'dompurify';
 import { LinkIndex, dirname, joinPath, slugify } from './links';
 import { t, type Key } from '$lib/i18n.svelte';
+import { parseFrontmatter } from './frontmatter';
 
 export interface Heading {
 	level: number;
@@ -53,6 +54,9 @@ interface WikiMeta {
 }
 
 const isExternal = (href: string) => /^[a-z][a-z0-9+.-]*:/i.test(href);
+
+/** `![[x]]` with a file extension other than .md embeds that file (an image); otherwise a note. */
+const isNoteEmbed = (target: string) => !/\.[a-z0-9]{1,5}$/i.test(target) || /\.md$/i.test(target);
 
 function resolveAsset(src: string, env: RenderEnv): string {
 	if (isExternal(src) || src.startsWith('#')) return src;
@@ -103,8 +107,21 @@ function wikiLinks(md: MarkdownIt) {
 	});
 
 	// ![[image.png]]: resolved next to the note first, then from the vault root.
+	// ![[Note]] / ![[Note#Heading]]: a box that MarkdownView fills with that note (or section).
 	md.renderer.rules.wikiembed = rule((tokens, idx, _o, env) => {
-		const { target, label } = tokens[idx].meta as unknown as WikiMeta;
+		const { target, heading, label } = tokens[idx].meta as unknown as WikiMeta;
+		if (isNoteEmbed(target)) {
+			const resolved = target ? env.index.resolveWiki(target, env.path) : null;
+			if (!resolved) {
+				return `<a href="#" class="wikilink missing" data-missing="${esc(target)}" title="${esc(t('note.missing'))}">${esc(label ?? target)}</a>`;
+			}
+			const headingAttr = heading ? ` data-heading="${esc(slugify(heading))}"` : '';
+			return (
+				`<span class="embed" data-embed="${esc(resolved)}"${headingAttr}>` +
+				`<span class="embed-title"><a href="#" class="wikilink" data-note="${esc(resolved)}"${headingAttr}>${esc(label ?? target)}</a></span>` +
+				`<span class="embed-body"></span></span>`
+			);
+		}
 		const src = resolveAsset(target, env);
 		return `<img src="${esc(src)}" alt="${esc(label ?? target)}">`;
 	});
@@ -245,7 +262,15 @@ function imageFolds(md: MarkdownIt) {
 			const parts = (tokens[i + 1].children ?? []).filter(
 				(c) => !(c.type === 'softbreak' || c.type === 'hardbreak' || (c.type === 'text' && !c.content.trim()))
 			);
-			if (!parts.length || !parts.every((c) => c.type === 'image' || c.type === 'wikiembed')) continue;
+			const isNote = (c: Token) =>
+				c.type === 'wikiembed' && isNoteEmbed((c.meta as unknown as WikiMeta).target);
+			if (parts.length && parts.every(isNote)) {
+				// A note embed on its own line is a block, not a paragraph.
+				open.hidden = true;
+				tokens[i + 2].hidden = true;
+				continue;
+			}
+			if (!parts.length || !parts.every((c) => c.type === 'image' || (c.type === 'wikiembed' && !isNote(c)))) continue;
 			const first = parts[0];
 			const alt =
 				first.type === 'image'
@@ -294,14 +319,61 @@ const ALLOWED_URI =
 
 export function renderMarkdown(
 	source: string,
-	env: Omit<RenderEnv, 'headings'>
+	env: Omit<RenderEnv, 'headings'>,
+	opts: { properties?: boolean } = {}
 ): { html: string; headings: Heading[] } {
 	const body = stripFrontmatter(source);
 	const lineOffset = lineCount(source.slice(0, source.length - body.length));
 	const fullEnv: RenderEnv = { ...env, headings: [], lineOffset };
-	const raw = md.render(body, fullEnv as never);
+	const props = opts.properties === false ? '' : renderProperties(source, fullEnv);
+	const raw = props + md.render(body, fullEnv as never);
 	const html = DOMPurify.sanitize(raw, { ALLOWED_URI_REGEXP: ALLOWED_URI });
 	return { html, headings: fullEnv.headings };
+}
+
+/** Front matter as a folded table of properties; values are inline Markdown (so [[links]] work). */
+function renderProperties(source: string, env: RenderEnv): string {
+	const props = parseFrontmatter(source);
+	if (!props.length) return '';
+	const cell = (v: string) => md.renderInline(v, env as never);
+	const rows = props
+		.map(({ key, value }) => {
+			const html = Array.isArray(value)
+				? value.map((v) => `<span class="prop-item">${cell(v)}</span>`).join('')
+				: cell(value).replaceAll('\n', '<br>');
+			return `<tr><th>${esc(key)}</th><td>${html}</td></tr>`;
+		})
+		.join('');
+	return (
+		`<details class="properties" data-line="1"><summary>${esc(t('note.properties'))}` +
+		`<span class="prop-count">${props.length}</span></summary><table>${rows}</table></details>\n`
+	);
+}
+
+/**
+ * The part of a note under the heading whose id is `slug`, down to the next
+ * heading of the same or a higher level (the whole note if not found).
+ */
+export function sectionOf(source: string, slug: string): string {
+	const lines = stripFrontmatter(source).split('\n');
+	let start = -1;
+	let level = 0;
+	let fence = false;
+	for (let i = 0; i < lines.length; i++) {
+		if (/^\s*(```|~~~)/.test(lines[i])) fence = !fence;
+		if (fence) continue;
+		const m = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(lines[i]);
+		if (!m) continue;
+		if (start < 0) {
+			if (slugify(m[2]) === slug) {
+				start = i;
+				level = m[1].length;
+			}
+		} else if (m[1].length <= level) {
+			return lines.slice(start, i).join('\n');
+		}
+	}
+	return start < 0 ? source : lines.slice(start).join('\n');
 }
 
 const lineCount = (s: string) => (s.match(/\n/g) ?? []).length;

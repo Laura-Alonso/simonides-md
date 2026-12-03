@@ -67,6 +67,48 @@
 	let readerScroller = $state<HTMLElement>();
 	let previewScroller = $state<HTMLElement>();
 
+	// ---------- reader: current section + remembered position ----------
+	let activeHeading = $state<string | null>(null);
+	/** Position to restore once the note has rendered (null when there is none). */
+	let restoreTop: number | null = null;
+
+	$effect.pre(() => {
+		void notes.activeId;
+		void notes.current;
+		restoreTop = notes.savedScroll();
+		activeHeading = null;
+	});
+
+	function onReaderRendered(settled: boolean) {
+		if (restoreTop === null || !readerScroller) return;
+		if (notes.scrollTo) {
+			restoreTop = null; // a [[Note#Heading]] link decides where to go
+			return;
+		}
+		readerScroller.scrollTop = restoreTop;
+		if (settled) restoreTop = null;
+	}
+
+	let scrollFrame = 0;
+	function onReaderScroll() {
+		cancelAnimationFrame(scrollFrame);
+		scrollFrame = requestAnimationFrame(() => {
+			const el = readerScroller;
+			if (!el) return;
+			if (restoreTop === null) notes.saveScroll(el.scrollTop);
+			// The section being read: the last heading above the top third.
+			const limit = el.getBoundingClientRect().top + Math.min(120, el.clientHeight / 3);
+			let current: string | null = null;
+			for (const h of headings) {
+				const target = el.querySelector(`article.markdown > [id="${CSS.escape(h.id)}"]`);
+				if (!target) continue;
+				if (target.getBoundingClientRect().top <= limit) current = h.id;
+				else break;
+			}
+			activeHeading = current;
+		});
+	}
+
 	// ---------- editor ↔ preview scroll sync ----------
 	let editor = $state<Editor>();
 	/** The pane the user is scrolling (the other one follows). */
@@ -383,6 +425,13 @@
 					<p class="px-2 pb-1.5 pl-8 text-xs text-muted-foreground">{t('sync.autoHint')}</p>
 				{/if}
 				<DropdownMenu.Separator />
+				<DropdownMenu.CheckboxItem
+					checked={settings.fullWidth}
+					onCheckedChange={(v) => update({ fullWidth: v })}
+				>
+					{t('reading.fullWidth')}
+				</DropdownMenu.CheckboxItem>
+				<DropdownMenu.Separator />
 				<DropdownMenu.Item onSelect={() => leave(onChangeVault)}>{t('vault.change')}</DropdownMenu.Item>
 				<DropdownMenu.Item onSelect={() => leave(onLogout)}>{t('repos.logout')}</DropdownMenu.Item>
 			</DropdownMenu.Content>
@@ -489,19 +538,26 @@
 			{:else}
 				<div class="relative h-full">
 					{#key notes.current}
-						<div bind:this={readerScroller} class="h-full overflow-y-auto">
+						<div bind:this={readerScroller} class="h-full overflow-y-auto" onscroll={onReaderScroll}>
 							<div class="flex gap-8 px-10 py-10">
 								<div class="min-w-0 flex-1">
-									<MarkdownView
-										bind:this={reader}
-										source={notes.content}
-										path={notes.current}
-										onHeadings={(h) => (headings = h)}
-									/>
+									<div class={settings.fullWidth ? '' : 'mx-auto max-w-[46rem]'}>
+										<MarkdownView
+											bind:this={reader}
+											source={notes.content}
+											path={notes.current}
+											onHeadings={(h) => (headings = h)}
+											onRendered={onReaderRendered}
+										/>
+									</div>
 								</div>
 								<aside class="hidden shrink-0 xl:block {settings.tocCollapsed ? 'w-6' : 'w-56'}">
 									<div class="sticky top-6">
-										<Toc {headings} onSelect={(id) => reader?.scrollToId(id)} />
+										<Toc
+											{headings}
+											active={activeHeading}
+											onSelect={(id) => reader?.scrollToId(id)}
+										/>
 									</div>
 								</aside>
 							</div>

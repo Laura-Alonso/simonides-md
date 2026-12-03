@@ -421,7 +421,7 @@
 				<Dialog.Title>{t('note.newTitle')}</Dialog.Title>
 				<Dialog.Description>{t('note.newHint')}</Dialog.Description>
 			</Dialog.Header>
-			<Input bind:value={newName} placeholder={t('note.newName')} required />
+			<Input bind:value={newName} placeholder={t('note.newName')} required autocapitalize="off" autocorrect="off" spellcheck={false} />
 			<Dialog.Footer>
 				<Button type="button" variant="ghost" onclick={() => (newOpen = false)}>{t('note.cancel')}</Button>
 				<Button type="submit" disabled={!newName.trim() || newName.trim().endsWith('/')}

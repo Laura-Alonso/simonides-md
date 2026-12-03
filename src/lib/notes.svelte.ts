@@ -2,12 +2,15 @@
 // the note loaded in the active tab, autosave and sync.
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { LinkIndex } from '$lib/markdown/links';
+import { mover, rewriteLinks } from '$lib/markdown/rename';
 import { sync as syncApi, type SyncResult, type SyncStatus } from '$lib/api';
 
 const api = {
 	list: () => invoke<string[]>('notes_list'),
 	read: (path: string) => invoke<string>('notes_read', { path }),
-	write: (path: string, content: string) => invoke<void>('notes_write', { path, content })
+	readAll: () => invoke<[string, string][]>('notes_read_all'),
+	write: (path: string, content: string) => invoke<void>('notes_write', { path, content }),
+	rename: (from: string, to: string) => invoke<void>('notes_rename', { from, to })
 };
 
 const SAVE_DELAY_MS = 600;
@@ -294,6 +297,51 @@ class Notes {
 		await this.open(path);
 		this.editing = true;
 		return true;
+	}
+
+	// ---------- rename ----------
+
+	/**
+	 * Rename a note or a folder (vault-relative paths) and rewrite every link
+	 * in the vault that pointed into it, so nothing breaks. Open tabs, their
+	 * histories and the current note follow the new path.
+	 * Returns how many links changed, in how many notes.
+	 */
+	async rename(from: string, to: string): Promise<{ links: number; notes: number }> {
+		if (from === to) return { links: 0, notes: 0 };
+		await this.flush();
+		const move = mover(from, to);
+		const oldIndex = new LinkIndex(this.files);
+		const newIndex = new LinkIndex(this.files.map(move));
+		// Work out every rewrite before touching the disk.
+		const rewrites: { path: string; text: string }[] = [];
+		let links = 0;
+		for (const [path, text] of await api.readAll()) {
+			const res = rewriteLinks(text, { oldPath: path, newPath: move(path), oldIndex, newIndex, move });
+			if (res.count) {
+				rewrites.push({ path: move(path), text: res.text });
+				links += res.count;
+			}
+		}
+		await api.rename(from, to);
+		for (const r of rewrites) await api.write(r.path, r.text);
+
+		for (const tab of this.tabs) tab.history = tab.history.map(move);
+		if (this.current) {
+			this.current = move(this.current);
+			const changed = rewrites.find((r) => r.path === this.current);
+			if (changed) {
+				this.content = changed.text;
+				this.savedContent = changed.text;
+				this.revision++;
+			}
+		}
+		this.cache.clear();
+		await this.refresh();
+		this.contentVersion++;
+		this.saveTabs();
+		await this.refreshStatus();
+		return { links, notes: rewrites.length };
 	}
 
 	// ---------- sync ----------

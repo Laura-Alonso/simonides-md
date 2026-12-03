@@ -75,7 +75,7 @@
 	</Card.Header>
 	<Card.Content class="flex min-h-0 flex-col gap-3">
 		<div class="flex gap-2">
-			<Input placeholder={t('repos.search')} bind:value={query} class="flex-1" />
+			<Input placeholder={t('repos.search')} bind:value={query} class="flex-1" autocapitalize="off" autocorrect="off" spellcheck={false} />
 			<Button onclick={() => (createOpen = true)} disabled={!!cloning}>{t('repos.new')}</Button>
 		</div>
 
@@ -125,7 +125,7 @@
 			</Dialog.Header>
 			<label class="flex flex-col gap-1.5 text-sm">
 				{t('repos.newName')}
-				<Input bind:value={newName} required pattern="[A-Za-z0-9._\-]+" maxlength={100} />
+				<Input bind:value={newName} required pattern="[A-Za-z0-9._\-]+" maxlength={100} autocapitalize="off" autocorrect="off" spellcheck={false} />
 			</label>
 			<label class="flex items-center gap-2 text-sm">
 				<input type="checkbox" bind:checked={newPrivate} class="size-4" />

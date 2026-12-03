@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Built: GitHub login, repo picker/clone, file tree, Markdown viewer (wiki links, hover previews, callouts, Mermaid, code highlighting, images, TOC), side-by-side editor with autosave, tabs (each with its own back/forward history), graph view, Git Sync (button, on open, optional every N minutes + on close).
+Built: GitHub login, repo picker/clone, file tree, Markdown viewer (wiki links, hover previews, callouts, Mermaid, code highlighting, images, TOC), side-by-side editor with autosave, tabs (each with its own back/forward history), graph view, rename notes/folders from the file tree (pencil on hover; every link into the renamed path is rewritten by `src/lib/markdown/rename.ts`), Git Sync (button, on open, optional every N minutes + on close).
 Not built yet: conflict resolution UI, full-text search, quick-open, backlinks, file watching.
 
 ## Commands
@@ -24,7 +24,7 @@ Rust comes from Homebrew's keg-only `rustup`. Its bin dir must be on PATH: `expo
 
 - `src-tauri/src/github.rs`: OAuth device flow, token in the OS keychain (`keyring` crate), and the GitHub REST calls (user, list/create repos). An HTTP 401 deletes the stored token.
 - `src-tauri/src/vault.rs`: clones the chosen repo to `~/Documents/simonides-md/<owner>/<repo>` with `git2`, authenticating with the token as `x-access-token`. The selection is saved in `<app config dir>/config.json`. `git_callbacks()` is the shared auth to reuse for pull/push.
-- `src-tauri/src/notes.rs`: list/read/write `.md` files. Paths are vault-relative with `/` and `resolve()` rejects `..` and absolute paths. Images load through Tauri's asset protocol (scope `$DOCUMENT/simonides-md/**` in `tauri.conf.json`).
+- `src-tauri/src/notes.rs`: list/read/write/rename `.md` files (rename refuses an existing target, except a case-only change). Paths are vault-relative with `/` and `resolve()` rejects `..` and absolute paths. Images load through Tauri's asset protocol (scope `$DOCUMENT/simonides-md/**` in `tauri.conf.json`).
 - `src-tauri/src/sync.rs`: commit all, fetch, merge (fast-forward or merge commit), push. On conflict nothing is merged or pushed and the files are returned. Tests use local bare repos (`cargo test sync`). Commits are authored as `<login>@users.noreply.github.com`.
 - `src-tauri/src/error.rs`: every command returns `Result<T, Error>`, which serializes to `{ code, message }`. The frontend translates `code` through `error.<code>` keys in `src/lib/i18n.svelte.ts`. When you add an error variant, add its `code()` and both translations.
 - `src/lib/api.ts`: typed `invoke` wrappers. Keep them in sync with the Rust command signatures. Tauri converts camelCase JS args to snake_case Rust params.

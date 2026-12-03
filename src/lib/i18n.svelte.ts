@@ -65,6 +65,14 @@ const en = {
 	'note.create': 'Create',
 	'note.cancel': 'Cancel',
 	'note.exists': 'A note with that name already exists.',
+	'rename.action': 'Rename',
+	'rename.noteTitle': 'Rename note',
+	'rename.folderTitle': 'Rename folder',
+	'rename.hint': 'Links to it in other notes are updated automatically.',
+	'rename.linksUpdated': '{links} link(s) updated in {notes} note(s)',
+	'rename.name': 'New name',
+	'rename.button': 'Rename',
+	'rename.invalid': 'The name can\'t be empty, contain "/" or "\\", or start with ".".',
 	'note.saving': 'Saving…',
 	'note.saved': 'Saved',
 	'note.empty': 'No notes yet',
@@ -99,6 +107,7 @@ const en = {
 	'error.repo_exists': 'A repository with that name already exists.',
 	'error.folder_in_use': 'The local folder is already used by something else.',
 	'error.invalid_repo_name': 'Use only letters, numbers, "-", "_" and ".".',
+	'error.path_exists': 'A note or folder with that name already exists here.',
 	'error.network': 'Could not reach GitHub. Check your connection.'
 } as const;
 
@@ -168,6 +177,14 @@ const es: Record<Key, string> = {
 	'note.create': 'Crear',
 	'note.cancel': 'Cancelar',
 	'note.exists': 'Ya existe una nota con ese nombre.',
+	'rename.action': 'Renombrar',
+	'rename.noteTitle': 'Renombrar nota',
+	'rename.folderTitle': 'Renombrar carpeta',
+	'rename.hint': 'Los enlaces desde otras notas se actualizan automáticamente.',
+	'rename.linksUpdated': '{links} enlace(s) actualizado(s) en {notes} nota(s)',
+	'rename.name': 'Nuevo nombre',
+	'rename.button': 'Renombrar',
+	'rename.invalid': 'El nombre no puede estar vacío, contener "/" o "\\", ni empezar por ".".',
 	'note.saving': 'Guardando…',
 	'note.saved': 'Guardado',
 	'note.empty': 'Aún no hay notas',
@@ -202,6 +219,7 @@ const es: Record<Key, string> = {
 	'error.repo_exists': 'Ya existe un repositorio con ese nombre.',
 	'error.folder_in_use': 'La carpeta local ya la está usando otra cosa.',
 	'error.invalid_repo_name': 'Usa solo letras, números, "-", "_" y ".".',
+	'error.path_exists': 'Ya existe una nota o carpeta con ese nombre aquí.',
 	'error.network': 'No se pudo conectar con GitHub. Revisa tu conexión.'
 };
 

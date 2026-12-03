@@ -92,9 +92,85 @@ pub fn notes_write(app: AppHandle, path: String, content: String) -> Result<()> 
     Ok(())
 }
 
+/// Rename (or move) a note or folder inside the vault. Fails if the target
+/// already exists, except for a case-only change of the same entry
+/// (`idea.md` → `Idea.md`), which case-insensitive file systems report as
+/// existing.
+fn rename_in(root: &Path, from: &str, to: &str) -> Result<()> {
+    let src = resolve(root, from)?;
+    let dst = resolve(root, to)?;
+    if !src.exists() {
+        return Err(Error::Other(format!("Not found: {from}")));
+    }
+    if src.is_file() && !to.to_ascii_lowercase().ends_with(".md") {
+        return Err(Error::Other("Notes must end in .md".into()));
+    }
+    let same_entry = from.eq_ignore_ascii_case(to)
+        && std::fs::canonicalize(&src).ok() == std::fs::canonicalize(&dst).ok();
+    if dst.exists() && !same_entry {
+        return Err(Error::PathExists(to.to_string()));
+    }
+    if let Some(dir) = dst.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::rename(src, dst)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn notes_rename(app: AppHandle, from: String, to: String) -> Result<()> {
+    rename_in(&root(&app)?, &from, &to)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp_vault() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "simonides-rename-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("folder")).unwrap();
+        std::fs::write(dir.join("folder/a.md"), "a").unwrap();
+        std::fs::write(dir.join("b.md"), "b").unwrap();
+        dir
+    }
+
+    #[test]
+    fn rename_note_and_folder() {
+        let root = temp_vault();
+        rename_in(&root, "folder/a.md", "folder/c.md").unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("folder/c.md")).unwrap(), "a");
+        rename_in(&root, "folder", "renamed").unwrap();
+        assert!(root.join("renamed/c.md").is_file());
+        assert!(!root.join("folder").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rename_refuses_bad_targets() {
+        let root = temp_vault();
+        assert!(matches!(rename_in(&root, "folder/a.md", "b.md"), Err(Error::PathExists(_))));
+        assert!(rename_in(&root, "b.md", "b.txt").is_err());
+        assert!(rename_in(&root, "b.md", "../b.md").is_err());
+        assert!(rename_in(&root, "missing.md", "x.md").is_err());
+        assert_eq!(std::fs::read_to_string(root.join("b.md")).unwrap(), "b");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rename_allows_case_change() {
+        let root = temp_vault();
+        rename_in(&root, "b.md", "B.md").unwrap();
+        let names: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .collect();
+        assert!(names.contains(&"B.md".to_string()), "{names:?}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn resolve_rejects_escapes() {

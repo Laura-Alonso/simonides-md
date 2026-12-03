@@ -22,6 +22,8 @@ pub enum Error {
     FolderInUse(String),
     #[error("Invalid repository name")]
     InvalidRepoName,
+    #[error("{0} already exists")]
+    PathExists(String),
     #[error("GitHub rejected the upload: {0}")]
     PushRejected(String),
     #[error("GitHub: {0}")]
@@ -50,6 +52,7 @@ impl Error {
             Error::RepoExists => "repo_exists",
             Error::FolderInUse(_) => "folder_in_use",
             Error::InvalidRepoName => "invalid_repo_name",
+            Error::PathExists(_) => "path_exists",
             Error::PushRejected(_) => "push_rejected",
             Error::GitHub(_) => "github",
             Error::Http(_) => "network",

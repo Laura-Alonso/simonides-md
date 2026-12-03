@@ -1,7 +1,13 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
 	import { notes } from '$lib/notes.svelte';
-	import { noteTitle } from '$lib/markdown/links';
+	import { noteTitle, dirname } from '$lib/markdown/links';
+	import { toast } from 'svelte-sonner';
+	import { Button } from '$lib/components/ui/button/index.js';
+	import { Input } from '$lib/components/ui/input/index.js';
+	import * as Dialog from '$lib/components/ui/dialog/index.js';
+	import Pencil from '@lucide/svelte/icons/pencil';
+	import { t, errorText } from '$lib/i18n.svelte';
 
 	interface Dir {
 		name: string;
@@ -48,35 +54,94 @@
 		if (expanded.has(path)) expanded.delete(path);
 		else expanded.add(path);
 	}
+
+	// ---------- rename ----------
+	let renaming = $state<{ path: string; isDir: boolean } | null>(null);
+	let renameOpen = $state(false);
+	let newName = $state('');
+	let busy = $state(false);
+
+	function startRename(path: string, isDir: boolean) {
+		renaming = { path, isDir };
+		newName = isDir ? path.slice(path.lastIndexOf('/') + 1) : noteTitle(path);
+		renameOpen = true;
+	}
+
+	async function submitRename(e: SubmitEvent) {
+		e.preventDefault();
+		if (!renaming || busy) return;
+		const { path, isDir } = renaming;
+		const name = (isDir ? newName : newName.replace(/\.md$/i, '')).trim();
+		if (!name || /[/\\]/.test(name) || name.startsWith('.')) {
+			toast.error(t('rename.invalid'));
+			return;
+		}
+		const dir = dirname(path);
+		const to = (dir ? `${dir}/` : '') + name + (isDir ? '' : '.md');
+		busy = true;
+		try {
+			const { links, notes: changed } = await notes.rename(path, to);
+			if (links) toast.success(t('rename.linksUpdated', { links: String(links), notes: String(changed) }));
+			if (isDir) {
+				// Keep the renamed folder (and its open subfolders) expanded.
+				for (const p of [...expanded]) {
+					if (p === path || p.startsWith(`${path}/`)) {
+						expanded.delete(p);
+						expanded.add(to + p.slice(path.length));
+					}
+				}
+			}
+			renameOpen = false;
+		} catch (err) {
+			toast.error(errorText(err));
+		} finally {
+			busy = false;
+		}
+	}
 </script>
+
+{#snippet renameButton(path: string, isDir: boolean)}
+	<button
+		type="button"
+		class="absolute top-1/2 right-1 -translate-y-1/2 rounded p-1 text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-sidebar hover:text-sidebar-foreground focus-visible:opacity-100"
+		title={t('rename.action')}
+		aria-label={t('rename.action')}
+		onclick={() => startRename(path, isDir)}
+	>
+		<Pencil class="size-3" />
+	</button>
+{/snippet}
 
 {#snippet folder(dir: Dir, depth: number)}
 	{#each dir.dirs as sub (sub.path)}
 		<li>
-			<button
-				type="button"
-				class="flex w-full items-center gap-1 rounded px-2 py-1 text-left text-sm text-muted-foreground hover:bg-sidebar-accent"
-				style:padding-left="{depth * 12 + 8}px"
-				onclick={() => toggle(sub.path)}
-			>
-				<svg
-					viewBox="0 0 16 16"
-					class="size-3 shrink-0 transition-transform {expanded.has(sub.path) ? 'rotate-90' : ''}"
-					fill="currentColor"
-					aria-hidden="true"><path d="M6 4l4 4-4 4z" /></svg
+			<div class="group/row relative">
+				<button
+					type="button"
+					class="flex w-full items-center gap-1 rounded px-2 py-1 text-left text-sm text-muted-foreground hover:bg-sidebar-accent"
+					style:padding-left="{depth * 12 + 8}px"
+					onclick={() => toggle(sub.path)}
 				>
-				<span class="truncate font-medium">{sub.name}</span>
-			</button>
+					<svg
+						viewBox="0 0 16 16"
+						class="size-3 shrink-0 transition-transform {expanded.has(sub.path) ? 'rotate-90' : ''}"
+						fill="currentColor"
+						aria-hidden="true"><path d="M6 4l4 4-4 4z" /></svg
+					>
+					<span class="truncate pr-5 font-medium">{sub.name}</span>
+				</button>
+				{@render renameButton(sub.path, true)}
+			</div>
 			{#if expanded.has(sub.path)}
 				<ul>{@render folder(sub, depth + 1)}</ul>
 			{/if}
 		</li>
 	{/each}
 	{#each dir.files as file (file)}
-		<li>
+		<li class="group/row relative">
 			<button
 				type="button"
-				class="w-full truncate rounded px-2 py-1 text-left text-sm hover:bg-sidebar-accent {file ===
+				class="w-full truncate rounded px-2 py-1 pr-6 text-left text-sm hover:bg-sidebar-accent {file ===
 				notes.current
 					? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
 					: 'text-sidebar-foreground'}"
@@ -87,8 +152,29 @@
 			>
 				{noteTitle(file)}
 			</button>
+			{@render renameButton(file, false)}
 		</li>
 	{/each}
 {/snippet}
 
 <ul class="py-1">{@render folder(tree, 0)}</ul>
+
+<Dialog.Root bind:open={renameOpen}>
+	<Dialog.Content>
+		<form class="grid gap-4" onsubmit={submitRename}>
+			<Dialog.Header>
+				<Dialog.Title>
+					{renaming?.isDir ? t('rename.folderTitle') : t('rename.noteTitle')}
+				</Dialog.Title>
+				<Dialog.Description>{t('rename.hint')}</Dialog.Description>
+			</Dialog.Header>
+			<Input bind:value={newName} placeholder={t('rename.name')} required autocapitalize="off" autocorrect="off" spellcheck={false} />
+			<Dialog.Footer>
+				<Button type="button" variant="ghost" onclick={() => (renameOpen = false)}>
+					{t('note.cancel')}
+				</Button>
+				<Button type="submit" disabled={busy}>{t('rename.button')}</Button>
+			</Dialog.Footer>
+		</form>
+	</Dialog.Content>
+</Dialog.Root>

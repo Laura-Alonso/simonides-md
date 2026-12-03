@@ -10,7 +10,10 @@ const api = {
 	read: (path: string) => invoke<string>('notes_read', { path }),
 	readAll: () => invoke<[string, string][]>('notes_read_all'),
 	write: (path: string, content: string) => invoke<void>('notes_write', { path, content }),
-	rename: (from: string, to: string) => invoke<void>('notes_rename', { from, to })
+	rename: (from: string, to: string) => invoke<void>('notes_rename', { from, to }),
+	emptyDirs: () => invoke<string[]>('notes_empty_dirs'),
+	mkdir: (path: string) => invoke<void>('notes_mkdir', { path }),
+	remove: (path: string) => invoke<void>('notes_delete', { path })
 };
 
 const SAVE_DELAY_MS = 600;
@@ -34,6 +37,8 @@ interface SavedTabs {
 class Notes {
 	root = $state('');
 	files = $state<string[]>([]);
+	/** Folders with nothing in them yet (just created), so the tree can show them. */
+	emptyDirs = $state<string[]>([]);
 	index = $derived(new LinkIndex(this.files));
 
 	tabs = $state<Tab[]>([]);
@@ -93,7 +98,9 @@ class Notes {
 	}
 
 	async refresh() {
-		this.files = await api.list();
+		const [files, dirs] = await Promise.all([api.list(), api.emptyDirs()]);
+		this.files = files;
+		this.emptyDirs = dirs;
 	}
 
 	/** URL the webview can load for a vault-relative file (e.g. an image). */
@@ -369,6 +376,31 @@ class Notes {
 		await this.open(path);
 		this.editing = true;
 		return true;
+	}
+
+	// ---------- folders and deleting ----------
+
+	async createFolder(path: string) {
+		await api.mkdir(path);
+		await this.refresh();
+	}
+
+	/** Notes inside `path` (a folder), or [path] for a note. */
+	notesUnder(path: string): string[] {
+		return this.files.includes(path) ? [path] : this.files.filter((f) => f.startsWith(`${path}/`));
+	}
+
+	/**
+	 * Delete a note or a whole folder. Tabs drop the deleted notes from their
+	 * history; the next sync commits the deletion (Git keeps the old versions).
+	 */
+	async remove(path: string) {
+		await this.flush();
+		await api.remove(path);
+		await this.reloadFromDisk();
+		this.recent = this.recent.filter((p) => this.files.includes(p));
+		this.saveTabs();
+		await this.refreshStatus();
 	}
 
 	// ---------- rename ----------

@@ -24,6 +24,9 @@ pub fn run() {
             notes::notes_write,
             notes::notes_rename,
             notes::attachment_save,
+            notes::notes_empty_dirs,
+            notes::notes_mkdir,
+            notes::notes_delete,
             sync::sync_status,
             sync::sync_run,
         ])

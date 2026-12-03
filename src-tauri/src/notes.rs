@@ -122,6 +122,81 @@ pub fn notes_rename(app: AppHandle, from: String, to: String) -> Result<()> {
     rename_in(&root(&app)?, &from, &to)
 }
 
+/// Folders with nothing in them (except hidden files), so a folder just
+/// created from the app shows in the tree before it has notes.
+fn walk_empty_dirs(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<bool> {
+    let mut empty = true;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if is_hidden(name) {
+            continue;
+        }
+        if name == "node_modules" {
+            empty = false;
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            if !walk_empty_dirs(root, &entry.path(), out)? {
+                empty = false;
+            }
+        } else {
+            empty = false;
+        }
+    }
+    if empty && dir != root {
+        if let Ok(rel) = dir.strip_prefix(root) {
+            let parts: Vec<_> = rel.components().filter_map(|c| c.as_os_str().to_str()).collect();
+            out.push(parts.join("/"));
+        }
+    }
+    Ok(empty)
+}
+
+#[tauri::command]
+pub fn notes_empty_dirs(app: AppHandle) -> Result<Vec<String>> {
+    let root = root(&app)?;
+    let mut out = Vec::new();
+    walk_empty_dirs(&root, &root, &mut out)?;
+    out.sort_by_key(|p| p.to_lowercase());
+    Ok(out)
+}
+
+fn mkdir_in(root: &Path, path: &str) -> Result<()> {
+    let dir = resolve(root, path)?;
+    if dir.exists() {
+        return Err(Error::PathExists(path.to_string()));
+    }
+    std::fs::create_dir_all(dir)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn notes_mkdir(app: AppHandle, path: String) -> Result<()> {
+    mkdir_in(&root(&app)?, &path)
+}
+
+/// Delete a note, or a folder with everything in it. Git keeps the history,
+/// so a deleted note can still be found in earlier commits.
+fn delete_in(root: &Path, path: &str) -> Result<()> {
+    let target = resolve(root, path)?;
+    let meta = std::fs::symlink_metadata(&target)?;
+    if meta.is_dir() {
+        std::fs::remove_dir_all(target)?;
+    } else if path.to_ascii_lowercase().ends_with(".md") {
+        std::fs::remove_file(target)?;
+    } else {
+        return Err(Error::Other(format!("Not a note: {path}")));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn notes_delete(app: AppHandle, path: String) -> Result<()> {
+    delete_in(&root(&app)?, &path)
+}
+
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"];
 
 /// First free path for `rel`: `img.png`, else `img-1.png`, `img-2.png`…
@@ -242,6 +317,26 @@ mod tests {
         std::fs::write(root.join("b-1.md"), "").unwrap();
         assert_eq!(free_path(&root, "b.md").unwrap(), "b-2.md");
         assert_eq!(free_path(&root, "folder/a.md").unwrap(), "folder/a-1.md");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn mkdir_delete_and_empty_dirs() {
+        let root = temp_vault();
+        mkdir_in(&root, "new/inner").unwrap();
+        assert!(matches!(mkdir_in(&root, "folder"), Err(Error::PathExists(_))));
+        let mut empty = Vec::new();
+        walk_empty_dirs(&root, &root, &mut empty).unwrap();
+        empty.sort();
+        assert_eq!(empty, vec!["new".to_string(), "new/inner".to_string()]);
+
+        delete_in(&root, "b.md").unwrap();
+        assert!(!root.join("b.md").exists());
+        delete_in(&root, "folder").unwrap();
+        assert!(!root.join("folder").exists());
+        assert!(delete_in(&root, "../x").is_err());
+        std::fs::write(root.join("img.png"), "").unwrap();
+        assert!(delete_in(&root, "img.png").is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 

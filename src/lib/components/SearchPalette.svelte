@@ -11,17 +11,25 @@
 	import Search from '@lucide/svelte/icons/search';
 	import FileText from '@lucide/svelte/icons/file-text';
 	import CornerDownLeft from '@lucide/svelte/icons/corner-down-left';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import { filterCommands, type Command } from '$lib/commands';
 
 	let {
 		open = $bindable(false),
+		query = $bindable(''),
+		commands = [],
 		onPick
 	}: {
 		open: boolean;
+		/** What is typed; starting with ">" lists commands instead of notes. */
+		query?: string;
+		commands?: Command[];
 		/** A result was chosen: open `path`, then find `query` in it. */
 		onPick: (path: string, query: string, here: boolean) => void;
 	} = $props();
 
-	let query = $state('');
+	const commandMode = $derived(query.startsWith('>'));
+	const shownCommands = $derived(commandMode ? filterCommands(commands, query.slice(1)) : []);
 	let selected = $state(0);
 	let input = $state<HTMLInputElement>();
 	let list = $state<HTMLElement>();
@@ -50,7 +58,12 @@
 	$effect(() => {
 		if (!open) return;
 		untrack(load);
-		tick().then(() => input?.select());
+		tick().then(() => {
+			if (!input) return;
+			// Opened as the command palette: keep the ">" and type after it.
+			if (input.value.startsWith('>')) input.setSelectionRange(input.value.length, input.value.length);
+			else input.select();
+		});
 	});
 
 	const results = $derived(searchNotes(docs, query, { limit: 40 }));
@@ -87,8 +100,9 @@
 	});
 
 	function move(step: number) {
-		if (!shown.length) return;
-		selected = (selected + step + shown.length) % shown.length;
+		const n = commandMode ? shownCommands.length : shown.length;
+		if (!n) return;
+		selected = (selected + step + n) % n;
 		tick().then(() =>
 			list?.querySelector(`[data-index="${selected}"]`)?.scrollIntoView({ block: 'nearest' })
 		);
@@ -96,6 +110,15 @@
 
 	/** `here`: replace the active tab's note instead of opening a tab. */
 	function pick(i: number, here: boolean) {
+		if (commandMode) {
+			const c = shownCommands[i];
+			if (!c) return;
+			open = false;
+			query = '';
+			// After the dialog closes, so commands that open dialogs or move focus work.
+			setTimeout(() => c.run(), 0);
+			return;
+		}
 		const r = shown[i];
 		if (!r) return;
 		open = false;
@@ -140,7 +163,7 @@
 				autocorrect="off"
 				spellcheck={false}
 			/>
-			{#if query.trim() && !loading}
+			{#if query.trim() && !loading && !commandMode}
 				<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
 					{t('search.count', { n: String(results.length) })}
 				</span>
@@ -151,6 +174,33 @@
 		</div>
 
 		<div bind:this={list} class="min-h-0 flex-1 overflow-y-auto p-2" role="listbox">
+			{#if commandMode}
+				{#each shownCommands as c, i (c.id)}
+					<button
+						type="button"
+						data-index={i}
+						role="option"
+						aria-selected={i === selected}
+						class="flex w-full items-center gap-2 rounded-md border-l-2 px-3 py-2 text-left text-sm transition-colors {i ===
+						selected
+							? 'border-primary bg-accent'
+							: 'border-transparent hover:bg-accent/50'}"
+						onmousemove={() => (selected = i)}
+						onclick={() => pick(i, false)}
+					>
+						<ChevronRight class="size-4 shrink-0 {i === selected ? 'text-primary' : 'text-muted-foreground'}" />
+						<span class="truncate">{c.label}</span>
+						{#if c.shortcut}
+							<kbd
+								class="ml-auto shrink-0 rounded border bg-muted px-1.5 font-sans text-[11px] text-muted-foreground"
+								>{c.shortcut}</kbd
+							>
+						{/if}
+					</button>
+				{:else}
+					<p class="px-4 py-10 text-center text-sm text-muted-foreground">{t('commands.none')}</p>
+				{/each}
+			{:else}
 			{#each shown as r, i (r.path)}
 				{#if !query.trim() && (i === 0 || i === recent.tabCount)}
 					<p
@@ -213,6 +263,7 @@
 					{/if}
 				</div>
 			{/each}
+			{/if}
 		</div>
 
 		<div

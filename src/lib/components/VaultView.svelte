@@ -17,12 +17,13 @@
 	import FindBar from './FindBar.svelte';
 	import SearchPalette from './SearchPalette.svelte';
 	import SearchIcon from '@lucide/svelte/icons/search';
+	import FolderPlus from '@lucide/svelte/icons/folder-plus';
 	import { notes } from '$lib/notes.svelte';
 	import { settings, update, AUTO_SYNC_MINUTES } from '$lib/settings.svelte';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
 	import Waypoints from '@lucide/svelte/icons/waypoints';
 	import { dirname, joinPath } from '$lib/markdown/links';
-	import type { Heading } from '$lib/markdown/render';
+	import { extractLinks, type Heading } from '$lib/markdown/render';
 	import type { User, Vault } from '$lib/api';
 	import { i18n, setLocale, t, errorText } from '$lib/i18n.svelte';
 	import { mode, setMode } from 'mode-watcher';
@@ -31,6 +32,8 @@
 	import Moon from '@lucide/svelte/icons/moon';
 	import type { Pane } from 'paneforge';
 	import { previewScrollToLine, previewTopLine } from '$lib/scrollsync';
+	import { linkTarget } from '$lib/editor/wikilinks';
+	import type { Command } from '$lib/commands';
 
 	let {
 		vault,
@@ -44,6 +47,7 @@
 		'text-header-fg hover:bg-header-fg/10 hover:text-header-fg disabled:text-header-fg/40';
 
 	let headings = $state<Heading[]>([]);
+	let fileTree = $state<FileTree>();
 
 	// ---------- sidebar ----------
 	let sidebar = $state<Pane>();
@@ -61,6 +65,94 @@
 
 	// ---------- search ----------
 	let paletteOpen = $state(false);
+	let paletteQuery = $state('');
+
+	function openPalette(commands = false) {
+		paletteQuery = commands ? '>' : paletteQuery.startsWith('>') ? '' : paletteQuery;
+		paletteOpen = true;
+	}
+
+	const commands = $derived<Command[]>([
+		{ id: 'new-note', label: t('cmd.newNote'), shortcut: '⌘N', run: () => openNewNote() },
+		{ id: 'new-folder', label: t('cmd.newFolder'), run: () => openNewFolder() },
+		{ id: 'new-tab', label: t('cmd.newTab'), shortcut: '⌘T', run: () => run(() => notes.newTab()) },
+		{
+			id: 'close-tab',
+			label: t('cmd.closeTab'),
+			run: () => run(() => notes.closeTab(notes.activeId))
+		},
+		{ id: 'back', label: t('cmd.back'), shortcut: '⌘[', when: notes.canBack, run: () => run(() => notes.back()) },
+		{
+			id: 'forward',
+			label: t('cmd.forward'),
+			shortcut: '⌘]',
+			when: notes.canForward,
+			run: () => run(() => notes.forward())
+		},
+		{
+			id: 'graph',
+			label: t('cmd.graph'),
+			shortcut: '⌘G',
+			run: () => {
+				update({ graphLocal: false });
+				run(() => notes.openGraph());
+			}
+		},
+		{
+			id: 'graph-around',
+			label: t('cmd.graphAround'),
+			when: !!notes.current,
+			run: () => {
+				update({ graphLocal: true });
+				run(() => notes.openGraph());
+			}
+		},
+		{
+			id: 'toggle-edit',
+			label: t('cmd.toggleEdit'),
+			shortcut: '⌘E',
+			when: !!notes.current,
+			run: () => (notes.editing = !notes.editing)
+		},
+		{ id: 'find', label: t('cmd.find'), shortcut: '⌘F', when: !!notes.current, run: () => findBar?.focus() },
+		{ id: 'sync', label: t('cmd.sync'), shortcut: '⇧⌘S', run: () => doSync() },
+		{ id: 'auto-sync', label: t('cmd.autoSync'), run: () => update({ autoSync: !settings.autoSync }) },
+		{ id: 'sidebar', label: t('cmd.sidebar'), shortcut: '⌘\\', run: toggleSidebar },
+		{
+			id: 'reveal',
+			label: t('cmd.reveal'),
+			when: !!notes.current,
+			run: () => {
+				if (sidebar?.isCollapsed()) sidebar.expand();
+				notes.revealInTree(notes.current!);
+			}
+		},
+		{
+			id: 'copy-link',
+			label: t('cmd.copyLink'),
+			when: !!notes.current,
+			run: () =>
+				run(async () => {
+					await navigator.clipboard.writeText(`[[${linkTarget(notes.current!, null, notes.index)}]]`);
+					toast.success(t('tree.linkCopied'));
+				})
+		},
+		{
+			id: 'rename',
+			label: t('cmd.renameNote'),
+			when: !!notes.current,
+			run: () => fileTree?.startRename(notes.current!, false)
+		},
+		{
+			id: 'delete',
+			label: t('cmd.deleteNote'),
+			when: !!notes.current,
+			run: () => confirmDelete(notes.current!)
+		},
+		{ id: 'theme', label: t('cmd.theme'), run: toggleTheme },
+		{ id: 'language', label: t('cmd.language'), run: toggleLocale },
+		{ id: 'full-width', label: t('cmd.fullWidth'), run: () => update({ fullWidth: !settings.fullWidth }) }
+	]);
 	let findOpen = $state(false);
 	let findQuery = $state('');
 	let findBar = $state<FindBar>();
@@ -214,10 +306,62 @@
 	let newOpen = $state(false);
 	let newName = $state('');
 
-	function openNewNote() {
-		const dir = notes.current ? dirname(notes.current) : '';
+	/** `dir`: the folder to start in (default: the open note's folder). */
+	function openNewNote(dir: string = notes.current ? dirname(notes.current) : '') {
 		newName = dir ? `${dir}/` : '';
 		newOpen = true;
+	}
+
+	// ---------- new folder ----------
+	let folderOpen = $state(false);
+	let folderName = $state('');
+
+	function openNewFolder(dir: string = notes.current ? dirname(notes.current) : '') {
+		folderName = dir ? `${dir}/` : '';
+		folderOpen = true;
+	}
+
+	async function createFolder(e: SubmitEvent) {
+		e.preventDefault();
+		const rel = joinPath('', folderName.trim());
+		if (!rel) return;
+		await run(async () => {
+			await notes.createFolder(rel);
+			notes.revealInTree(rel);
+			folderOpen = false;
+		});
+	}
+
+	// ---------- delete ----------
+	let deleting = $state<{ path: string; isDir: boolean; notes: number; linkedFrom: number } | null>(null);
+	let deleteOpen = $state(false);
+
+	/** Ask before deleting a note or folder, saying what it affects. */
+	async function confirmDelete(path: string) {
+		const isDir = !notes.files.includes(path);
+		const inside = notes.notesUnder(path);
+		let linkedFrom = 0;
+		try {
+			const gone = new Set(inside);
+			for (const [p, text] of await notes.readAll()) {
+				if (gone.has(p)) continue;
+				if (extractLinks(text, p, notes.index).links.some((l) => gone.has(l))) linkedFrom++;
+			}
+		} catch {
+			/* the count is only informative */
+		}
+		deleting = { path, isDir, notes: inside.length, linkedFrom };
+		deleteOpen = true;
+	}
+
+	async function doDelete() {
+		const d = deleting;
+		if (!d) return;
+		deleteOpen = false;
+		await run(async () => {
+			await notes.remove(d.path);
+			toast.success(t('delete.done', { name: d.path.slice(d.path.lastIndexOf('/') + 1) }));
+		});
 	}
 
 	async function createNote(e: SubmitEvent) {
@@ -234,9 +378,12 @@
 	function onkeydown(e: KeyboardEvent) {
 		const mod = e.metaKey || e.ctrlKey;
 		const key = e.key.toLowerCase();
-		if (mod && (key === 'k' || key === 'p' || (e.shiftKey && key === 'f'))) {
+		if (mod && e.shiftKey && key === 'p') {
 			e.preventDefault();
-			paletteOpen = true;
+			openPalette(true);
+		} else if (mod && (key === 'k' || key === 'p' || (e.shiftKey && key === 'f'))) {
+			e.preventDefault();
+			openPalette();
 		} else if (mod && key === 'f') {
 			// The editor has its own find panel; it handles ⌘F when it has focus.
 			if (e.defaultPrevented) return;
@@ -331,7 +478,7 @@
 			type="button"
 			class="mr-1 flex h-7 w-44 items-center gap-2 rounded-md border border-header-fg/20 bg-header-fg/5 px-2.5 text-xs text-header-fg/65 transition-colors hover:border-header-fg/35 hover:bg-header-fg/10 hover:text-header-fg"
 			title="{t('search.title')} (⌘/Ctrl+K)"
-			onclick={() => (paletteOpen = true)}
+			onclick={() => openPalette()}
 		>
 			<SearchIcon class="size-3.5" />
 			<span>{t('search.button')}</span>
@@ -481,13 +628,25 @@
 						variant="ghost"
 						size="icon"
 						class="size-7"
+						title={t('tree.newFolder')}
+						onclick={() => openNewFolder()}><FolderPlus class="size-3.5" /></Button
+					>
+					<Button
+						variant="ghost"
+						size="icon"
+						class="size-7"
 						title="{t('note.new')} (⌘/Ctrl+N)"
-						onclick={openNewNote}>+</Button
+						onclick={() => openNewNote()}>+</Button
 					>
 				</div>
 			</div>
 			<div class="min-h-0 flex-1 overflow-y-auto px-1 pb-4">
-				<FileTree />
+				<FileTree
+					bind:this={fileTree}
+					onNewNote={openNewNote}
+					onNewFolder={openNewFolder}
+					onDelete={confirmDelete}
+				/>
 			</div>
 		</Resizable.Pane>
 		<Resizable.Handle />
@@ -499,7 +658,7 @@
 					{#if notes.files.length === 0}
 						<p class="text-lg font-medium">{t('note.empty')}</p>
 						<p class="text-sm text-muted-foreground">{t('note.emptyHint')}</p>
-						<Button onclick={openNewNote}>{t('note.new')}</Button>
+						<Button onclick={() => openNewNote()}>{t('note.new')}</Button>
 					{:else}
 						<p class="text-sm text-muted-foreground">{t('note.pick')}</p>
 					{/if}
@@ -590,7 +749,7 @@
 	</Resizable.PaneGroup>
 </div>
 
-<SearchPalette bind:open={paletteOpen} onPick={pickResult} />
+<SearchPalette bind:open={paletteOpen} bind:query={paletteQuery} {commands} onPick={pickResult} />
 
 <Dialog.Root bind:open={newOpen}>
 	<Dialog.Content>
@@ -607,5 +766,56 @@
 				>
 			</Dialog.Footer>
 		</form>
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={folderOpen}>
+	<Dialog.Content>
+		<form onsubmit={createFolder} class="flex flex-col gap-4">
+			<Dialog.Header>
+				<Dialog.Title>{t('folder.newTitle')}</Dialog.Title>
+				<Dialog.Description>{t('folder.newHint')}</Dialog.Description>
+			</Dialog.Header>
+			<Input
+				bind:value={folderName}
+				placeholder={t('folder.name')}
+				required
+				autocapitalize="off"
+				autocorrect="off"
+				spellcheck={false}
+			/>
+			<Dialog.Footer>
+				<Button type="button" variant="ghost" onclick={() => (folderOpen = false)}>{t('note.cancel')}</Button>
+				<Button type="submit" disabled={!folderName.trim() || folderName.trim().endsWith('/')}
+					>{t('note.create')}</Button
+				>
+			</Dialog.Footer>
+		</form>
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={deleteOpen}>
+	<Dialog.Content>
+		{#if deleting}
+			<Dialog.Header>
+				<Dialog.Title>
+					{deleting.isDir ? t('delete.folderTitle') : t('delete.noteTitle')}
+				</Dialog.Title>
+				<Dialog.Description class="flex flex-col gap-2">
+					<span class="font-medium text-foreground">{deleting.path}</span>
+					{#if deleting.isDir}
+						<span>{t('delete.folderBody', { n: String(deleting.notes) })}</span>
+					{/if}
+					{#if deleting.linkedFrom}
+						<span>{t('delete.linked', { n: String(deleting.linkedFrom) })}</span>
+					{/if}
+					<span>{t('delete.history')}</span>
+				</Dialog.Description>
+			</Dialog.Header>
+			<Dialog.Footer>
+				<Button type="button" variant="ghost" onclick={() => (deleteOpen = false)}>{t('note.cancel')}</Button>
+				<Button type="button" variant="destructive" onclick={doDelete}>{t('delete.button')}</Button>
+			</Dialog.Footer>
+		{/if}
 	</Dialog.Content>
 </Dialog.Root>

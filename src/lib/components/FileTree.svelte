@@ -8,8 +8,22 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
+	import * as ContextMenu from '$lib/components/ui/context-menu/index.js';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import { t, errorText } from '$lib/i18n.svelte';
+
+	let {
+		onNewNote,
+		onNewFolder,
+		onDelete
+	}: {
+		/** Ask for a new note's name, starting in folder `dir`. */
+		onNewNote: (dir: string) => void;
+		/** Ask for a new folder's name, inside `dir`. */
+		onNewFolder: (dir: string) => void;
+		/** Confirm and delete a note or folder. */
+		onDelete: (path: string) => void;
+	} = $props();
 
 	interface Dir {
 		name: string;
@@ -18,9 +32,11 @@
 		files: string[];
 	}
 
-	function buildTree(files: string[]): Dir {
+	function buildTree(files: string[], emptyDirs: string[]): Dir {
 		const root: Dir = { name: '', path: '', dirs: [], files: [] };
-		for (const file of files) {
+		// Empty folders are added as a path with a placeholder file name, then dropped.
+		const EMPTY = '\u0000';
+		for (const file of [...files, ...emptyDirs.map((d) => `${d}/${EMPTY}`)]) {
 			const parts = file.split('/');
 			let dir = root;
 			for (const part of parts.slice(0, -1)) {
@@ -32,7 +48,7 @@
 				}
 				dir = next;
 			}
-			dir.files.push(file);
+			if (parts[parts.length - 1] !== EMPTY) dir.files.push(file);
 		}
 		const sort = (d: Dir) => {
 			d.dirs.sort((a, b) => a.name.localeCompare(b.name));
@@ -43,7 +59,7 @@
 		return root;
 	}
 
-	const tree = $derived(buildTree(notes.files));
+	const tree = $derived(buildTree(notes.files, notes.emptyDirs));
 	const expanded = new SvelteSet<string>();
 
 	// Keep the folders of the open note expanded.
@@ -157,7 +173,16 @@
 	let newName = $state('');
 	let busy = $state(false);
 
-	function startRename(path: string, isDir: boolean) {
+	async function copyLink(path: string) {
+		try {
+			await navigator.clipboard.writeText(`[[${linkTarget(path, notes.current, notes.index)}]]`);
+			toast.success(t('tree.linkCopied'));
+		} catch (err) {
+			toast.error(errorText(err));
+		}
+	}
+
+	export function startRename(path: string, isDir: boolean) {
 		renaming = { path, isDir };
 		newName = isDir ? path.slice(path.lastIndexOf('/') + 1) : noteTitle(path);
 		renameOpen = true;
@@ -211,7 +236,8 @@
 {#snippet folder(dir: Dir, depth: number)}
 	{#each dir.dirs as sub (sub.path)}
 		<li>
-			<div class="group/row relative">
+			<ContextMenu.Root>
+			<ContextMenu.Trigger class="group/row relative block">
 				<button
 					type="button"
 					data-path={sub.path}
@@ -237,14 +263,27 @@
 					<span class="truncate pr-5 font-medium">{sub.name}</span>
 				</button>
 				{@render renameButton(sub.path, true)}
-			</div>
+			</ContextMenu.Trigger>
+			<ContextMenu.Content class="w-52">
+				<ContextMenu.Item onSelect={() => onNewNote(sub.path)}>{t('tree.newNoteHere')}</ContextMenu.Item>
+				<ContextMenu.Item onSelect={() => onNewFolder(sub.path)}>{t('tree.newFolderHere')}</ContextMenu.Item>
+				<ContextMenu.Separator />
+				<ContextMenu.Item onSelect={() => startRename(sub.path, true)}>{t('rename.action')}</ContextMenu.Item>
+				<ContextMenu.Separator />
+				<ContextMenu.Item variant="destructive" onSelect={() => onDelete(sub.path)}>
+					{t('tree.deleteFolder')}
+				</ContextMenu.Item>
+			</ContextMenu.Content>
+			</ContextMenu.Root>
 			{#if expanded.has(sub.path)}
 				<ul>{@render folder(sub, depth + 1)}</ul>
 			{/if}
 		</li>
 	{/each}
 	{#each dir.files as file (file)}
-		<li class="group/row relative">
+		<li>
+			<ContextMenu.Root>
+			<ContextMenu.Trigger class="group/row relative block">
 			<button
 				type="button"
 				data-path={file}
@@ -263,6 +302,21 @@
 				{noteTitle(file)}
 			</button>
 			{@render renameButton(file, false)}
+			</ContextMenu.Trigger>
+			<ContextMenu.Content class="w-52">
+				<ContextMenu.Item onSelect={() => notes.open(file)}>{t('tree.open')}</ContextMenu.Item>
+				<ContextMenu.Item onSelect={() => notes.open(file, null, { here: true })}>
+					{t('tree.openHere')}
+				</ContextMenu.Item>
+				<ContextMenu.Separator />
+				<ContextMenu.Item onSelect={() => copyLink(file)}>{t('tree.copyLink')}</ContextMenu.Item>
+				<ContextMenu.Item onSelect={() => startRename(file, false)}>{t('rename.action')}</ContextMenu.Item>
+				<ContextMenu.Separator />
+				<ContextMenu.Item variant="destructive" onSelect={() => onDelete(file)}>
+					{t('tree.deleteNote')}
+				</ContextMenu.Item>
+			</ContextMenu.Content>
+			</ContextMenu.Root>
 		</li>
 	{/each}
 {/snippet}
@@ -270,13 +324,26 @@
 <!-- The whole tree is a drop target too: dropping outside a folder moves to the vault root. -->
 <ul
 	bind:this={list}
-	class="min-h-full rounded py-1 {dropTarget === '' ? 'bg-sidebar-accent/50 ring-1 ring-primary/50' : ''}"
+	class="rounded py-1 {dropTarget === '' ? 'bg-sidebar-accent/50 ring-1 ring-primary/50' : ''}"
 	ondragover={(e) => ondragover(e, '')}
 	ondragleave={(e) => ondragleave(e, '')}
 	ondrop={(e) => ondrop(e, '')}
 >
 	{@render folder(tree, 0)}
 </ul>
+<!-- Right-click below the tree: new note / folder at the top level. -->
+<ContextMenu.Root>
+<ContextMenu.Trigger
+	class="block min-h-24"
+	ondragover={(e) => ondragover(e, '')}
+	ondragleave={(e) => ondragleave(e, '')}
+	ondrop={(e) => ondrop(e, '')}
+></ContextMenu.Trigger>
+<ContextMenu.Content class="w-52">
+	<ContextMenu.Item onSelect={() => onNewNote('')}>{t('note.new')}</ContextMenu.Item>
+	<ContextMenu.Item onSelect={() => onNewFolder('')}>{t('tree.newFolder')}</ContextMenu.Item>
+</ContextMenu.Content>
+</ContextMenu.Root>
 
 <Dialog.Root bind:open={renameOpen}>
 	<Dialog.Content>

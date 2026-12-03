@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Built: GitHub login, repo picker/clone, file tree, Markdown viewer (wiki links, hover previews, callouts, Mermaid, code highlighting, images, TOC), side-by-side editor with autosave, tabs (each with its own back/forward history), graph view, rename notes/folders from the file tree (pencil on hover; every link into the renamed path is rewritten by `src/lib/markdown/rename.ts`), Git Sync (button, on open, optional every N minutes + on close).
+Built: GitHub login, repo picker/clone, file tree, Markdown viewer (wiki links, hover previews, callouts, Mermaid, code highlighting, images, TOC), side-by-side editor with autosave and emoji autocomplete (`:` + 2 letters, `src/lib/editor/emoji.ts`), tabs (each with its own back/forward history), graph view, rename notes/folders from the file tree (pencil on hover; every link into the renamed path is rewritten by `src/lib/markdown/rename.ts`), Git Sync (button, on open, optional every N minutes + on close).
 Not built yet: conflict resolution UI, full-text search, quick-open, backlinks, file watching.
 
 ## Commands

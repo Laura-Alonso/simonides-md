@@ -7,6 +7,7 @@
 	import { languages } from '@codemirror/language-data';
 	import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 	import { tags } from '@lezer/highlight';
+	import { emojiCompletions } from '$lib/editor/emoji';
 
 	let {
 		value,
@@ -38,7 +39,14 @@
 		'&.cm-focused': { outline: 'none' },
 		'.cm-matchingBracket': { backgroundColor: 'var(--accent)', outline: '1px solid var(--border)' },
 		'.cm-panels': { backgroundColor: 'var(--muted)', color: 'var(--foreground)' },
-		'.cm-tooltip': { backgroundColor: 'var(--popover)', border: '1px solid var(--border)' }
+		'.cm-tooltip': { backgroundColor: 'var(--popover)', border: '1px solid var(--border)' },
+		'.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--font-sans)', maxHeight: '16em' },
+		'.cm-tooltip-autocomplete > ul > li': { color: 'var(--popover-foreground)', padding: '2px 8px' },
+		'.cm-tooltip-autocomplete > ul > li[aria-selected]': {
+			backgroundColor: 'var(--accent)',
+			color: 'var(--foreground)'
+		},
+		'.cm-completionIcon-emoji': { display: 'none' }
 	});
 
 	const highlight = HighlightStyle.define([
@@ -69,6 +77,7 @@
 				EditorView.lineWrapping,
 				theme,
 				syntaxHighlighting(highlight),
+				EditorState.languageData.of(() => [{ autocomplete: emojiCompletions }]),
 				EditorView.updateListener.of((u) => {
 					if (u.docChanged) onChange(u.state.doc.toString());
 				})

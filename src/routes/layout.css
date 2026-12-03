@@ -400,3 +400,13 @@
 	background: color-mix(in srgb, var(--tertiary) 25%, transparent);
 	color: inherit;
 }
+
+/* ⌘F matches in the rendered note (CSS Custom Highlight API). */
+::highlight(find-all) {
+	background-color: color-mix(in srgb, var(--tertiary) 30%, transparent);
+	color: inherit;
+}
+::highlight(find-current) {
+	background-color: var(--tertiary);
+	color: var(--card);
+}

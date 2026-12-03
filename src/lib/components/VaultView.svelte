@@ -14,6 +14,9 @@
 	import Editor from './Editor.svelte';
 	import TabBar from './TabBar.svelte';
 	import GraphView from './GraphView.svelte';
+	import FindBar from './FindBar.svelte';
+	import SearchPalette from './SearchPalette.svelte';
+	import SearchIcon from '@lucide/svelte/icons/search';
 	import { notes } from '$lib/notes.svelte';
 	import { settings, update, AUTO_SYNC_MINUTES } from '$lib/settings.svelte';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -54,6 +57,23 @@
 	const toggleTheme = () => setMode(dark ? 'light' : 'dark');
 	const toggleLocale = () => setLocale(i18n.locale === 'es' ? 'en' : 'es');
 	let reader = $state<MarkdownView>();
+
+	// ---------- search ----------
+	let paletteOpen = $state(false);
+	let findOpen = $state(false);
+	let findQuery = $state('');
+	let findBar = $state<FindBar>();
+	let readerScroller = $state<HTMLElement>();
+	let previewScroller = $state<HTMLElement>();
+
+	/** A ⌘K result: open the note and highlight the searched words in it. */
+	function pickResult(path: string, query: string, newTab: boolean) {
+		run(async () => {
+			await notes.open(path, null, { newTab });
+			findQuery = query;
+			findOpen = !!query;
+		});
+	}
 
 	onMount(() => {
 		// The layout (incl. a collapsed sidebar) is restored from the last session.
@@ -134,7 +154,16 @@
 	// ---------- keyboard ----------
 	function onkeydown(e: KeyboardEvent) {
 		const mod = e.metaKey || e.ctrlKey;
-		if (mod && e.key.toLowerCase() === 't') {
+		const key = e.key.toLowerCase();
+		if (mod && (key === 'k' || key === 'p' || (e.shiftKey && key === 'f'))) {
+			e.preventDefault();
+			paletteOpen = true;
+		} else if (mod && key === 'f') {
+			// The editor has its own find panel; it handles ⌘F when it has focus.
+			if (e.defaultPrevented) return;
+			e.preventDefault();
+			if (notes.current) findBar?.focus();
+		} else if (mod && e.key.toLowerCase() === 't') {
 			e.preventDefault();
 			run(() => notes.newTab());
 		} else if (e.ctrlKey && e.key === 'Tab') {
@@ -213,6 +242,17 @@
 				<span class="ml-2 shrink-0 text-xs text-header-fg/60">{t('note.saving')}</span>
 			{/if}
 		</div>
+
+		<button
+			type="button"
+			class="mr-1 flex h-7 w-44 items-center gap-2 rounded-md border border-header-fg/20 bg-header-fg/5 px-2.5 text-xs text-header-fg/65 transition-colors hover:border-header-fg/35 hover:bg-header-fg/10 hover:text-header-fg"
+			title="{t('search.title')} (⌘/Ctrl+K)"
+			onclick={() => (paletteOpen = true)}
+		>
+			<SearchIcon class="size-3.5" />
+			<span>{t('search.button')}</span>
+			<kbd class="ml-auto rounded border border-header-fg/20 px-1 font-sans text-[10px]">⌘K</kbd>
+		</button>
 
 		<Button
 			variant="ghost"
@@ -384,35 +424,55 @@
 					</Resizable.Pane>
 					<Resizable.Handle />
 					<Resizable.Pane defaultSize={50} minSize={25}>
-						<div class="h-full overflow-y-auto px-8 py-6">
-							<MarkdownView source={notes.content} path={notes.current} />
+						<div class="relative h-full">
+							<div bind:this={previewScroller} class="h-full overflow-y-auto px-8 py-6">
+								<MarkdownView source={notes.content} path={notes.current} />
+							</div>
+							<FindBar
+								bind:this={findBar}
+								bind:open={findOpen}
+								bind:query={findQuery}
+								scroller={previewScroller}
+								contentKey={notes.content}
+							/>
 						</div>
 					</Resizable.Pane>
 				</Resizable.PaneGroup>
 			{:else}
-				{#key notes.current}
-					<div class="h-full overflow-y-auto">
-						<div class="flex gap-8 px-10 py-10">
-							<div class="min-w-0 flex-1">
-								<MarkdownView
-									bind:this={reader}
-									source={notes.content}
-									path={notes.current}
-									onHeadings={(h) => (headings = h)}
-								/>
-							</div>
-							<aside class="hidden shrink-0 xl:block {settings.tocCollapsed ? 'w-6' : 'w-56'}">
-								<div class="sticky top-6">
-									<Toc {headings} onSelect={(id) => reader?.scrollToId(id)} />
+				<div class="relative h-full">
+					{#key notes.current}
+						<div bind:this={readerScroller} class="h-full overflow-y-auto">
+							<div class="flex gap-8 px-10 py-10">
+								<div class="min-w-0 flex-1">
+									<MarkdownView
+										bind:this={reader}
+										source={notes.content}
+										path={notes.current}
+										onHeadings={(h) => (headings = h)}
+									/>
 								</div>
-							</aside>
+								<aside class="hidden shrink-0 xl:block {settings.tocCollapsed ? 'w-6' : 'w-56'}">
+									<div class="sticky top-6">
+										<Toc {headings} onSelect={(id) => reader?.scrollToId(id)} />
+									</div>
+								</aside>
+							</div>
 						</div>
-					</div>
-				{/key}
+					{/key}
+				<FindBar
+					bind:this={findBar}
+					bind:open={findOpen}
+					bind:query={findQuery}
+					scroller={readerScroller}
+					contentKey={`${notes.current}\n${notes.content}`}
+				/>
+				</div>
 			{/if}
 		</Resizable.Pane>
 	</Resizable.PaneGroup>
 </div>
+
+<SearchPalette bind:open={paletteOpen} onPick={pickResult} />
 
 <Dialog.Root bind:open={newOpen}>
 	<Dialog.Content>

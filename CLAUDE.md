@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Built: GitHub login, repo picker/clone, file tree, Markdown viewer (wiki links, hover previews, callouts, Mermaid, code highlighting, images, TOC), side-by-side editor with autosave and emoji autocomplete (`:` + 2 letters, `src/lib/editor/emoji.ts`), tabs (each with its own back/forward history), graph view, rename notes/folders from the file tree (pencil on hover; every link into the renamed path is rewritten by `src/lib/markdown/rename.ts`), Git Sync (button, on open, optional every N minutes + on close).
-Not built yet: conflict resolution UI, full-text search, quick-open, backlinks, file watching.
+Built: GitHub login, repo picker/clone, file tree, Markdown viewer (wiki links, hover previews, callouts, Mermaid, code highlighting, images, TOC), side-by-side editor with autosave and emoji autocomplete (`:` + 2 letters, `src/lib/editor/emoji.ts`), tabs (each with its own back/forward history), graph view, rename notes/folders from the file tree (pencil on hover; every link into the renamed path is rewritten by `src/lib/markdown/rename.ts`), Git Sync (button, on open, optional every N minutes + on close), ⌘F find bar inside the note, ⌘K/⌘P search palette across all notes (name + full text).
+Not built yet: conflict resolution UI, backlinks, file watching.
 
 ## Commands
 
@@ -16,7 +16,7 @@ Rust comes from Homebrew's keg-only `rustup`. Its bin dir must be on PATH: `expo
 - `pnpm tauri build`: release installers. The client ID is baked in at compile time from the same env var.
 - `pnpm check`: svelte-check / TypeScript.
 - `pnpm build`: frontend-only build (to `build/`).
-- `pnpm test`: Vitest (renderer tests in `src/lib/markdown/render.test.ts`, jsdom). Run one test with `pnpm test -t "<name>"`.
+- `pnpm test`: Vitest (renderer tests in `src/lib/markdown/render.test.ts`, search in `src/lib/search.test.ts`, jsdom). Run one test with `pnpm test -t "<name>"`.
 - `cargo check` / `cargo test` (run from `src-tauri/`): Rust backend. Run a single test with `cargo test <name>`.
 - `pnpm dlx shadcn-svelte@latest add <component>`: add a shadcn-svelte component under `src/lib/components/ui/`. Do not hand-edit those generated files unless you have to.
 
@@ -34,9 +34,12 @@ Rust comes from Homebrew's keg-only `rustup`. Its bin dir must be on PATH: `expo
 - `src/lib/markdown/links.ts`: `LinkIndex`, the shared link resolver. `[[Name]]` matches by file name, preferring the same folder and then the shortest path.
 - `src/lib/notes.svelte.ts`: the `notes` singleton holds the file list, the tabs (`Tab` = `note` with its own `history`/`pos`, or `graph`), the note loaded in the active tab (`current`/`content`), debounced autosave (`edit` / `flush`), and sync. Only the active tab's note is in memory; switching tabs flushes and reloads from disk. Call `flush()` before anything that leaves the note. `contentVersion` bumps whenever note text on disk changes (the graph rebuilds on it). Open tabs persist per vault in localStorage.
 - `src/lib/graph.ts` + `components/GraphView.svelte`: nodes and edges come from `extractLinks()` in `render.ts` (the same parser as the viewer), drawn on a canvas with d3-force. Colours are read from the CSS theme variables on each draw.
+- `src/lib/search.ts`: keyword matching shared by the palette and the find bar. `fold()` lower-cases and strips accents **keeping the string length**, so offsets in folded text map back to the original. `prepare()` folds a note once; `searchNotes()` needs every term in the path or text, ranks name matches first, and returns highlighted snippets with their heading.
+- `components/SearchPalette.svelte` (⌘K, ⌘P, ⇧⌘F): reads all notes through `notes.readAll()` (cached until `contentVersion` changes, the open note uses its live text). Picking a result opens the note and opens the find bar with the same query.
+- `components/FindBar.svelte` (⌘F): searches the rendered `article.markdown` text nodes and paints matches with the CSS Custom Highlight API (`::highlight(find-all|find-current)` in `layout.css`), so the rendered HTML is never modified. It unfolds a closed `details.fold` holding the current match and draws a rail of match positions. In edit mode, ⌘F with the editor focused is CodeMirror's own panel (themed in `Editor.svelte`); the window handler skips ⌘F when `defaultPrevented`.
 - `src/lib/settings.svelte.ts`: per-machine preferences in localStorage (auto-sync is **off by default**, interval 5/15/30 min). Closing the window flushes, and syncs if auto-sync is on (`onCloseRequested`, which needs the `core:window:allow-destroy` capability).
 - The whole UI is scaled with the webview zoom (`settings.zoom`, default 0.9, applied in `+layout.svelte`; needs `core:webview:allow-set-webview-zoom`). Font sizes in the Theme note below are before that zoom.
-- Shortcuts: ⌘/Ctrl+T new tab, Ctrl+Tab cycle tabs, ⌘/Ctrl+G graph, ⌘/Ctrl + − / = / 0 zoom out / in / reset, ⌘/Ctrl+click or middle-click opens in a new tab. Don't bind ⌘W: the default macOS menu uses it to close the window.
+- Shortcuts: ⌘/Ctrl+K or P search notes, ⌘/Ctrl+F find in note, ⌘/Ctrl+T new tab, Ctrl+Tab cycle tabs, ⌘/Ctrl+G graph, ⌘/Ctrl + − / = / 0 zoom out / in / reset, ⌘/Ctrl+click or middle-click opens in a new tab. Don't bind ⌘W: the default macOS menu uses it to close the window.
 - Theme ("Gris y azul petróleo"): all colours are CSS variables in `src/routes/layout.css` (`:root` = light, `.dark` = dark), including extra tokens `heading`, `link`, `tertiary`, `nested`, `header`/`header-fg`, `tab-active`/`tab-active-fg`, `code-bg`/`code-fg`, exposed as Tailwind colours (`bg-header`, `text-link`…). Use tokens, never hard-coded colours; the CodeMirror theme in `Editor.svelte` uses the same vars. Fonts: IBM Plex Sans / Mono (bundled via @fontsource), reading text 11.5pt / 1.65 (hover previews 10pt), radius 4px. Light/dark/system is chosen in the avatar menu (mode-watcher).
 - markdown-it 15 ships its own types. Don't install `@types/markdown-it`.
 - SvelteKit runs as a static SPA (`adapter-static`, `ssr = false`). There is no server side, so all filesystem, git, and network work goes through Rust commands.

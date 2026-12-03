@@ -67,11 +67,14 @@ class Notes {
 	private savedContent = '';
 	private saveTimer: ReturnType<typeof setTimeout> | null = null;
 	private cache = new Map<string, string>();
+	private allCache: Map<string, string> | null = null;
+	private allVersion = -1;
 
 	async init(root: string) {
 		this.root = root;
 		this.current = null;
 		this.cache.clear();
+		this.allCache = null;
 		await this.refresh();
 		await this.refreshStatus();
 		this.restoreTabs();
@@ -97,6 +100,21 @@ class Notes {
 		const text = await api.read(path);
 		this.cache.set(path, text);
 		return text;
+	}
+
+	/**
+	 * Every note's text, for search. Re-read from disk only when something
+	 * changed; the open note uses its live (maybe unsaved) text.
+	 */
+	async readAll(): Promise<Map<string, string>> {
+		if (this.allVersion !== this.contentVersion || !this.allCache) {
+			const version = this.contentVersion;
+			this.allCache = new Map(await api.readAll());
+			this.allVersion = version;
+		}
+		const docs = new Map(this.allCache);
+		if (this.current) docs.set(this.current, this.content);
+		return docs;
 	}
 
 	// ---------- tabs ----------

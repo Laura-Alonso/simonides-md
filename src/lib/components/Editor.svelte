@@ -46,7 +46,34 @@
 			backgroundColor: 'var(--accent)',
 			color: 'var(--foreground)'
 		},
-		'.cm-completionIcon-emoji': { display: 'none' }
+		'.cm-completionIcon-emoji': { display: 'none' },
+		// ⌘F inside the editor: CodeMirror's search panel, in the app's look.
+		'.cm-panels-bottom': { borderTop: '1px solid var(--border)' },
+		'.cm-panel.cm-search': { padding: '8px 12px', fontFamily: 'var(--font-sans)', fontSize: '12px' },
+		'.cm-panel.cm-search label': { color: 'var(--muted-foreground)' },
+		'.cm-textfield': {
+			border: '1px solid var(--border)',
+			borderRadius: 'var(--radius)',
+			backgroundColor: 'var(--card)',
+			color: 'var(--foreground)',
+			padding: '3px 8px'
+		},
+		'.cm-textfield:focus': { outline: '2px solid color-mix(in srgb, var(--ring) 50%, transparent)' },
+		'.cm-button': {
+			backgroundImage: 'none',
+			backgroundColor: 'var(--secondary)',
+			border: '1px solid var(--border)',
+			borderRadius: 'var(--radius)',
+			color: 'var(--foreground)',
+			padding: '3px 10px'
+		},
+		'.cm-button:hover': { backgroundColor: 'var(--accent)' },
+		'.cm-panel.cm-search [name=close]': { color: 'var(--muted-foreground)', fontSize: '16px' },
+		'.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--tertiary) 30%, transparent)' },
+		'.cm-searchMatch.cm-searchMatch-selected': {
+			backgroundColor: 'var(--tertiary)',
+			color: 'var(--card)'
+		}
 	});
 
 	const highlight = HighlightStyle.define([

@@ -1,0 +1,221 @@
+<script lang="ts">
+	// ⌘K: search every note by name and content. Results show where the words
+	// appear (with the heading they sit under); Enter opens the note and the
+	// find bar highlights the same words in it.
+	import { tick, untrack } from 'svelte';
+	import * as Dialog from '$lib/components/ui/dialog/index.js';
+	import { notes, tabPath } from '$lib/notes.svelte';
+	import { prepare, searchNotes, type Doc, type Part, type Result } from '$lib/search';
+	import { t, errorText } from '$lib/i18n.svelte';
+	import { toast } from 'svelte-sonner';
+	import Search from '@lucide/svelte/icons/search';
+	import FileText from '@lucide/svelte/icons/file-text';
+	import CornerDownLeft from '@lucide/svelte/icons/corner-down-left';
+
+	let {
+		open = $bindable(false),
+		onPick
+	}: {
+		open: boolean;
+		/** A result was chosen: open `path`, then find `query` in it. */
+		onPick: (path: string, query: string, newTab: boolean) => void;
+	} = $props();
+
+	let query = $state('');
+	let selected = $state(0);
+	let input = $state<HTMLInputElement>();
+	let list = $state<HTMLElement>();
+	let docs = $state.raw<Doc[]>([]);
+	let loading = $state(false);
+
+	// Folded notes survive between openings; only changed notes are re-folded.
+	const prepared = new Map<string, Doc>();
+
+	async function load() {
+		loading = docs.length === 0;
+		try {
+			const all = await notes.readAll();
+			for (const path of prepared.keys()) if (!all.has(path)) prepared.delete(path);
+			for (const [path, text] of all) {
+				if (prepared.get(path)?.text !== text) prepared.set(path, prepare(path, text));
+			}
+			docs = [...prepared.values()];
+		} catch (err) {
+			toast.error(errorText(err));
+		} finally {
+			loading = false;
+		}
+	}
+
+	$effect(() => {
+		if (!open) return;
+		untrack(load);
+		tick().then(() => input?.select());
+	});
+
+	const results = $derived(searchNotes(docs, query, { limit: 40 }));
+
+	/** With no query: the notes open in tabs, as a quick way back. */
+	const recent = $derived.by(() => {
+		const seen = new Set<string>();
+		const out: Result[] = [];
+		for (const tab of notes.tabs) {
+			const path = tabPath(tab);
+			if (!path || seen.has(path)) continue;
+			seen.add(path);
+			const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+			out.push({
+				path,
+				title,
+				folder: path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '',
+				score: 0,
+				titleParts: [{ text: title, hit: false }],
+				snippets: [],
+				hits: 0
+			});
+		}
+		return out;
+	});
+
+	const shown = $derived(query.trim() ? results : recent);
+
+	$effect(() => {
+		void query;
+		selected = 0;
+	});
+
+	function move(step: number) {
+		if (!shown.length) return;
+		selected = (selected + step + shown.length) % shown.length;
+		tick().then(() =>
+			list?.querySelector(`[data-index="${selected}"]`)?.scrollIntoView({ block: 'nearest' })
+		);
+	}
+
+	function pick(i: number, newTab: boolean) {
+		const r = shown[i];
+		if (!r) return;
+		open = false;
+		onPick(r.path, r.hits ? query : '', newTab);
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) {
+			e.preventDefault();
+			move(1);
+		} else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
+			e.preventDefault();
+			move(-1);
+		} else if (e.key === 'Enter') {
+			e.preventDefault();
+			pick(selected, e.metaKey || e.ctrlKey);
+		}
+	}
+</script>
+
+{#snippet marked(parts: Part[])}
+	{#each parts as p}{#if p.hit}<mark
+				class="rounded-sm bg-tertiary/30 px-px text-inherit">{p.text}</mark
+			>{:else}{p.text}{/if}{/each}
+{/snippet}
+
+<Dialog.Root bind:open>
+	<Dialog.Content
+		showCloseButton={false}
+		class="top-[12%] flex max-h-[76vh] translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
+	>
+		<Dialog.Title class="sr-only">{t('search.title')}</Dialog.Title>
+		<div class="flex items-center gap-3 border-b px-4">
+			<Search class="size-5 shrink-0 text-primary" />
+			<input
+				bind:this={input}
+				bind:value={query}
+				{onkeydown}
+				placeholder={t('search.placeholder')}
+				class="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
+				autocapitalize="off"
+				autocorrect="off"
+				spellcheck={false}
+			/>
+			{#if query.trim() && !loading}
+				<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
+					{t('search.count', { n: String(results.length) })}
+				</span>
+			{/if}
+			<kbd class="rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+				>esc</kbd
+			>
+		</div>
+
+		<div bind:this={list} class="min-h-0 flex-1 overflow-y-auto p-2" role="listbox">
+			{#if !query.trim() && recent.length}
+				<p class="px-2 pt-1 pb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+					{t('search.openTabs')}
+				</p>
+			{/if}
+
+			{#each shown as r, i (r.path)}
+				<button
+					type="button"
+					data-index={i}
+					role="option"
+					aria-selected={i === selected}
+					class="group flex w-full flex-col gap-1 rounded-md border-l-2 px-3 py-2 text-left transition-colors {i ===
+					selected
+						? 'border-primary bg-accent'
+						: 'border-transparent hover:bg-accent/50'}"
+					onmousemove={() => (selected = i)}
+					onclick={(e) => pick(i, e.metaKey || e.ctrlKey)}
+					onauxclick={(e) => e.button === 1 && pick(i, true)}
+				>
+					<span class="flex w-full items-center gap-2">
+						<FileText class="size-4 shrink-0 {i === selected ? 'text-primary' : 'text-muted-foreground'}" />
+						<span class="truncate font-medium text-heading">{@render marked(r.titleParts)}</span>
+						{#if r.folder}
+							<span class="truncate text-xs text-muted-foreground">{r.folder}</span>
+						{/if}
+						<span class="ml-auto flex shrink-0 items-center gap-2">
+							{#if r.hits}
+								<span
+									class="rounded-full bg-muted px-2 text-[11px] leading-5 text-muted-foreground tabular-nums"
+									>{t('search.hits', { n: String(r.hits) })}</span
+								>
+							{/if}
+							{#if i === selected}
+								<CornerDownLeft class="size-3.5 text-muted-foreground" />
+							{/if}
+						</span>
+					</span>
+					{#each r.snippets as s}
+						<span class="ml-6 flex min-w-0 items-baseline gap-2 text-[13px] leading-snug">
+							{#if s.heading}
+								<span class="max-w-[30%] shrink-0 truncate text-xs text-nested">§ {s.heading}</span>
+							{/if}
+							<span class="line-clamp-2 min-w-0 text-foreground/80">{@render marked(s.parts)}</span>
+						</span>
+					{/each}
+				</button>
+			{:else}
+				<div class="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-muted-foreground">
+					{#if loading}
+						{t('search.loading')}
+					{:else if query.trim()}
+						<Search class="size-8 opacity-30" />
+						{t('search.empty', { q: query.trim() })}
+					{:else}
+						{t('search.hint')}
+					{/if}
+				</div>
+			{/each}
+		</div>
+
+		<div
+			class="flex items-center gap-4 border-t bg-muted/50 px-4 py-2 text-[11px] text-muted-foreground"
+		>
+			<span><kbd class="font-mono">↑↓</kbd> {t('search.navigate')}</span>
+			<span><kbd class="font-mono">↵</kbd> {t('search.open')}</span>
+			<span><kbd class="font-mono">⌘↵</kbd> {t('search.newTab')}</span>
+			<span class="ml-auto">{t('search.tip')}</span>
+		</div>
+	</Dialog.Content>
+</Dialog.Root>

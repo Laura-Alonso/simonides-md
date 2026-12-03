@@ -55,13 +55,12 @@
 
 	const results = $derived(searchNotes(docs, query, { limit: 40 }));
 
-	/** With no query: the notes open in tabs, as a quick way back. */
+	/** With no query: the notes open in tabs, then the ones opened recently. */
 	const recent = $derived.by(() => {
 		const seen = new Set<string>();
 		const out: Result[] = [];
-		for (const tab of notes.tabs) {
-			const path = tabPath(tab);
-			if (!path || seen.has(path)) continue;
+		const add = (path: string | null) => {
+			if (!path || seen.has(path) || !notes.files.includes(path)) return;
 			seen.add(path);
 			const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
 			out.push({
@@ -73,11 +72,14 @@
 				snippets: [],
 				hits: 0
 			});
-		}
-		return out;
+		};
+		notes.tabs.forEach((tab) => add(tabPath(tab)));
+		const tabCount = out.length;
+		notes.recent.slice(0, 15).forEach(add);
+		return { list: out, tabCount };
 	});
 
-	const shown = $derived(query.trim() ? results : recent);
+	const shown = $derived(query.trim() ? results : recent.list);
 
 	$effect(() => {
 		void query;
@@ -149,13 +151,16 @@
 		</div>
 
 		<div bind:this={list} class="min-h-0 flex-1 overflow-y-auto p-2" role="listbox">
-			{#if !query.trim() && recent.length}
-				<p class="px-2 pt-1 pb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-					{t('search.openTabs')}
-				</p>
-			{/if}
-
 			{#each shown as r, i (r.path)}
+				{#if !query.trim() && (i === 0 || i === recent.tabCount)}
+					<p
+						class="px-2 pb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase {i
+							? 'pt-3'
+							: 'pt-1'}"
+					>
+						{i < recent.tabCount ? t('search.openTabs') : t('search.recent')}
+					</p>
+				{/if}
 				<button
 					type="button"
 					data-index={i}

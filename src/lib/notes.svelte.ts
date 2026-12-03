@@ -59,6 +59,13 @@ class Notes {
 		!!this.active && this.active.kind === 'note' && this.active.pos < this.active.history.length - 1
 	);
 
+	/** Notes opened recently, newest first (per vault, on this machine). */
+	recent = $state<string[]>([]);
+	/** The note the graph's "around this note" view centres on: the last note shown. */
+	graphCenter = $state<string | null>(null);
+	/** Ask the file tree to show a folder or note (expand, scroll to it). */
+	reveal = $state<{ path: string; seq: number } | null>(null);
+
 	syncStatus = $state<SyncStatus | null>(null);
 	syncing = $state(false);
 	pending = $derived((this.syncStatus?.changed ?? 0) + (this.syncStatus?.ahead ?? 0));
@@ -80,6 +87,7 @@ class Notes {
 		this.allCache = null;
 		await this.refresh();
 		await this.refreshStatus();
+		this.restoreRecent();
 		this.restoreTabs();
 		if (this.active?.kind === 'note') await this.load(tabPath(this.active));
 	}
@@ -138,6 +146,8 @@ class Notes {
 			this.current = path;
 			this.content = text;
 			this.savedContent = text;
+			this.graphCenter = path;
+			this.remember(path);
 		}
 		this.saveState = 'saved';
 		this.scrollTo = heading;
@@ -239,6 +249,35 @@ class Notes {
 		tab.pos++;
 		await this.load(tabPath(tab));
 		this.saveTabs();
+	}
+
+	/** Show `path` (a folder or a note) in the file tree. */
+	revealInTree(path: string) {
+		this.reveal = { path, seq: (this.reveal?.seq ?? 0) + 1 };
+	}
+
+	// ---------- recent notes ----------
+
+	private get recentKey() {
+		return `simonides-md:recent:${this.root}`;
+	}
+
+	private remember(path: string) {
+		this.recent = [path, ...this.recent.filter((p) => p !== path)].slice(0, 30);
+		try {
+			localStorage.setItem(this.recentKey, JSON.stringify(this.recent));
+		} catch {
+			/* not remembered */
+		}
+	}
+
+	private restoreRecent() {
+		try {
+			const list = JSON.parse(localStorage.getItem(this.recentKey) ?? '[]');
+			this.recent = Array.isArray(list) ? list.filter((p) => typeof p === 'string') : [];
+		} catch {
+			this.recent = [];
+		}
 	}
 
 	/** Remember how far the active tab's note is scrolled. */
@@ -360,6 +399,8 @@ class Notes {
 		for (const r of rewrites) await api.write(r.path, r.text);
 
 		for (const tab of this.tabs) tab.history = tab.history.map(move);
+		this.recent = this.recent.map(move);
+		if (this.graphCenter) this.graphCenter = move(this.graphCenter);
 		if (this.current) {
 			this.current = move(this.current);
 			const changed = rewrites.find((r) => r.path === this.current);

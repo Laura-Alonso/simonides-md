@@ -474,3 +474,10 @@
 	background-color: var(--tertiary);
 	color: var(--card);
 }
+
+/* A folder or note shown from the breadcrumb flashes briefly in the tree. */
+@keyframes reveal-flash {
+	from { background-color: color-mix(in srgb, var(--primary) 30%, transparent); }
+	to { background-color: transparent; }
+}
+.reveal-flash { animation: reveal-flash 1.2s ease-out; }

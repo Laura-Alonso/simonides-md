@@ -57,3 +57,46 @@ export async function buildGraph(
 	}
 	return { nodes: [...nodes.values()], links };
 }
+
+/**
+ * The part of the graph within `depth` links of `center` (links go both
+ * ways). Returns everything if the centre is not in the graph.
+ */
+export function neighborhood(
+	graph: { nodes: GraphNode[]; links: GraphLink[] },
+	center: string,
+	depth: number
+): { nodes: GraphNode[]; links: GraphLink[] } {
+	const id = (end: string | GraphNode) => (typeof end === 'string' ? end : end.id);
+	if (!graph.nodes.some((n) => n.id === center)) return graph;
+	const adj = new Map<string, string[]>();
+	for (const l of graph.links) {
+		const a = id(l.source);
+		const b = id(l.target);
+		adj.set(a, [...(adj.get(a) ?? []), b]);
+		adj.set(b, [...(adj.get(b) ?? []), a]);
+	}
+	const keep = new Set([center]);
+	let frontier = [center];
+	for (let d = 0; d < depth; d++) {
+		const next: string[] = [];
+		for (const n of frontier) {
+			for (const m of adj.get(n) ?? []) {
+				if (!keep.has(m)) {
+					keep.add(m);
+					next.push(m);
+				}
+			}
+		}
+		frontier = next;
+	}
+	const links = graph.links.filter((l) => keep.has(id(l.source)) && keep.has(id(l.target)));
+	const degree = new Map<string, number>();
+	for (const l of links) {
+		for (const e of [id(l.source), id(l.target)]) degree.set(e, (degree.get(e) ?? 0) + 1);
+	}
+	const nodes = graph.nodes
+		.filter((n) => keep.has(n.id))
+		.map((n) => ({ ...n, degree: degree.get(n.id) ?? 0 }));
+	return { nodes, links };
+}

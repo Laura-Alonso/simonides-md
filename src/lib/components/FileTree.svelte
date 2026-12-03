@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { notes } from '$lib/notes.svelte';
-	import { noteTitle, dirname } from '$lib/markdown/links';
+	import { noteTitle, dirname, basename } from '$lib/markdown/links';
+	import { linkTarget } from '$lib/editor/wikilinks';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
@@ -49,6 +51,100 @@
 		const parts = notes.current?.split('/').slice(0, -1) ?? [];
 		parts.forEach((_, i) => expanded.add(parts.slice(0, i + 1).join('/')));
 	});
+
+	// ---------- reveal (breadcrumb clicks) ----------
+	let list = $state<HTMLElement>();
+	let flash = $state<string | null>(null);
+
+	$effect(() => {
+		const r = notes.reveal;
+		if (!r) return;
+		const isDir = !notes.files.includes(r.path);
+		const parts = r.path.split('/');
+		const upto = isDir ? parts.length : parts.length - 1;
+		for (let i = 1; i <= upto; i++) expanded.add(parts.slice(0, i).join('/'));
+		tick().then(() => {
+			const el = list?.querySelector<HTMLElement>(`[data-path="${CSS.escape(r.path)}"]`);
+			el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+			flash = r.path;
+			setTimeout(() => flash === r.path && (flash = null), 1200);
+		});
+	});
+
+	// ---------- drag to move ----------
+	const DRAG_TYPE = 'application/x-simonides-path';
+	/** Folder under the pointer while dragging ('' = the vault root). */
+	let dropTarget = $state<string | null>(null);
+	let dragging: string | null = null;
+	let openTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function ondragstart(e: DragEvent, path: string, isDir: boolean) {
+		if (!e.dataTransfer) return;
+		dragging = path;
+		e.dataTransfer.effectAllowed = 'copyMove';
+		e.dataTransfer.setData(DRAG_TYPE, path);
+		// Dropped into the editor, a note becomes a [[link]].
+		if (!isDir) e.dataTransfer.setData('text/plain', `[[${linkTarget(path, notes.current, notes.index)}]]`);
+	}
+
+	/** Can `from` be moved into folder `dir`? Not into itself, a subfolder, or where it already is. */
+	function canDrop(from: string | null, dir: string): boolean {
+		if (from === null) return false;
+		if (dirname(from) === dir) return false;
+		return !(dir === from || dir.startsWith(`${from}/`));
+	}
+
+	function ondragover(e: DragEvent, dir: string) {
+		if (!e.dataTransfer?.types.includes(DRAG_TYPE) || !canDrop(dragging, dir)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		e.dataTransfer.dropEffect = 'move';
+		if (dropTarget !== dir) {
+			dropTarget = dir;
+			clearTimeout(openTimer);
+			// Hovering a closed folder for a moment opens it.
+			if (dir && !expanded.has(dir)) openTimer = setTimeout(() => expanded.add(dir), 700);
+		}
+	}
+
+	function ondragleave(e: DragEvent, dir: string) {
+		if (dropTarget === dir && !(e.currentTarget as Node).contains(e.relatedTarget as Node)) {
+			dropTarget = null;
+			clearTimeout(openTimer);
+		}
+	}
+
+	function ondragend() {
+		dragging = null;
+		dropTarget = null;
+		clearTimeout(openTimer);
+	}
+
+	async function ondrop(e: DragEvent, dir: string) {
+		const from = e.dataTransfer?.getData(DRAG_TYPE) ?? null;
+		ondragend();
+		if (!canDrop(from, dir)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		const to = (dir ? `${dir}/` : '') + basename(from!);
+		try {
+			const { links, notes: changed } = await notes.rename(from!, to);
+			toast.success(
+				links
+					? t('move.doneLinks', { name: basename(from!), links: String(links), notes: String(changed) })
+					: t('move.done', { name: basename(from!) })
+			);
+			if (dir) expanded.add(dir);
+			for (const p of [...expanded]) {
+				if (p === from || p.startsWith(`${from}/`)) {
+					expanded.delete(p);
+					expanded.add(to + p.slice(from!.length));
+				}
+			}
+		} catch (err) {
+			toast.error(errorText(err));
+		}
+	}
 
 	function toggle(path: string) {
 		if (expanded.has(path)) expanded.delete(path);
@@ -118,9 +214,19 @@
 			<div class="group/row relative">
 				<button
 					type="button"
-					class="flex w-full items-center gap-1 rounded px-2 py-1 text-left text-sm text-muted-foreground hover:bg-sidebar-accent"
+					data-path={sub.path}
+					draggable="true"
+					class="flex w-full items-center gap-1 rounded px-2 py-1 text-left text-sm text-muted-foreground hover:bg-sidebar-accent {dropTarget ===
+					sub.path
+						? 'bg-sidebar-accent ring-1 ring-primary'
+						: ''} {flash === sub.path ? 'reveal-flash' : ''}"
 					style:padding-left="{depth * 12 + 8}px"
 					onclick={() => toggle(sub.path)}
+					ondragstart={(e) => ondragstart(e, sub.path, true)}
+					ondragover={(e) => ondragover(e, sub.path)}
+					ondragleave={(e) => ondragleave(e, sub.path)}
+					ondrop={(e) => ondrop(e, sub.path)}
+					{ondragend}
 				>
 					<svg
 						viewBox="0 0 16 16"
@@ -141,12 +247,16 @@
 		<li class="group/row relative">
 			<button
 				type="button"
+				data-path={file}
+				draggable="true"
 				class="w-full truncate rounded px-2 py-1 pr-6 text-left text-sm hover:bg-sidebar-accent {file ===
 				notes.current
 					? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
-					: 'text-sidebar-foreground'}"
+					: 'text-sidebar-foreground'} {flash === file ? 'reveal-flash' : ''}"
 				style:padding-left="{depth * 12 + 24}px"
 				title={file}
+				ondragstart={(e) => ondragstart(e, file, false)}
+				{ondragend}
 				onclick={(e) => notes.open(file, null, { here: e.metaKey || e.ctrlKey })}
 				onauxclick={(e) => e.button === 1 && notes.open(file)}
 			>
@@ -157,7 +267,16 @@
 	{/each}
 {/snippet}
 
-<ul class="py-1">{@render folder(tree, 0)}</ul>
+<!-- The whole tree is a drop target too: dropping outside a folder moves to the vault root. -->
+<ul
+	bind:this={list}
+	class="min-h-full rounded py-1 {dropTarget === '' ? 'bg-sidebar-accent/50 ring-1 ring-primary/50' : ''}"
+	ondragover={(e) => ondragover(e, '')}
+	ondragleave={(e) => ondragleave(e, '')}
+	ondrop={(e) => ondrop(e, '')}
+>
+	{@render folder(tree, 0)}
+</ul>
 
 <Dialog.Root bind:open={renameOpen}>
 	<Dialog.Content>

@@ -11,6 +11,10 @@ interface Settings {
 	autoSync: boolean;
 	autoSyncMinutes: (typeof AUTO_SYNC_MINUTES)[number];
 	graphShowMissing: boolean;
+	/** Graph shows only the notes around the last note viewed. */
+	graphLocal: boolean;
+	/** How many links away from that note ("around this note"). */
+	graphDepth: 1 | 2 | 3;
 	/** Table of contents folded away in the reader. */
 	tocCollapsed: boolean;
 	/** Reading text spans the whole pane instead of a comfortable line length. */
@@ -19,7 +23,7 @@ interface Settings {
 	zoom: number;
 }
 
-const defaults: Settings = { autoSync: false, autoSyncMinutes: 5, graphShowMissing: true, tocCollapsed: false, fullWidth: false, zoom: DEFAULT_ZOOM };
+const defaults: Settings = { autoSync: false, autoSyncMinutes: 5, graphShowMissing: true, graphLocal: false, graphDepth: 1, tocCollapsed: false, fullWidth: false, zoom: DEFAULT_ZOOM };
 
 function load(): Settings {
 	try {

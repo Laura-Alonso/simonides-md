@@ -14,7 +14,8 @@
 		type Simulation
 	} from 'd3-force';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import { buildGraph, type GraphLink, type GraphNode } from '$lib/graph';
+	import { buildGraph, neighborhood, type GraphLink, type GraphNode } from '$lib/graph';
+	import { noteTitle } from '$lib/markdown/links';
 	import { notes, tabPath } from '$lib/notes.svelte';
 	import { settings, update } from '$lib/settings.svelte';
 	import { t, errorText } from '$lib/i18n.svelte';
@@ -37,6 +38,9 @@
 
 	const radius = (n: GraphNode) => 4 + Math.sqrt(n.degree) * 2.2;
 	const ends = (l: GraphLink) => [l.source as GraphNode, l.target as GraphNode] as const;
+
+	/** "Around this note": the note the local view centres on. */
+	const center = $derived(settings.graphLocal ? notes.graphCenter : null);
 
 	// Notes open in a tab are highlighted.
 	const openPaths = $derived(new Set(notes.tabs.map(tabPath).filter(Boolean) as string[]));
@@ -88,6 +92,13 @@
 			ctx.beginPath();
 			ctx.arc(n.x!, n.y!, radius(n), 0, Math.PI * 2);
 			ctx.fill();
+			if (n.id === center) {
+				ctx.strokeStyle = c.edgeHi;
+				ctx.lineWidth = 2.5 / view.k;
+				ctx.beginPath();
+				ctx.arc(n.x!, n.y!, radius(n) + 3 / view.k, 0, Math.PI * 2);
+				ctx.stroke();
+			}
 			if (n === focus || openPaths.has(n.id)) {
 				ctx.strokeStyle = c.bg;
 				ctx.lineWidth = 2 / view.k;
@@ -101,7 +112,7 @@
 		ctx.textBaseline = 'top';
 		for (const n of nodes) {
 			const near = focus && (n === focus || neighbors.has(n.id));
-			if (!(view.k > 1.1 || near || openPaths.has(n.id) || nodes.length < 25)) continue;
+			if (!(view.k > 1.1 || near || openPaths.has(n.id) || n.id === center || nodes.length < 25)) continue;
 			ctx.globalAlpha = focus && !near ? 0.3 : 1;
 			ctx.fillStyle = n === focus ? c.label : c.labelDim;
 			ctx.fillText(n.title, n.x!, n.y! + radius(n) + 3 / view.k);
@@ -115,14 +126,16 @@
 
 	async function rebuild() {
 		try {
-			const data = await buildGraph(notes.index, settings.graphShowMissing);
+			const full = await buildGraph(notes.index, settings.graphShowMissing);
+			const data = center ? neighborhood(full, center, settings.graphDepth) : full;
 			// Keep positions of nodes that already exist so the map doesn't jump.
 			const old = new Map(nodes.map((n) => [n.id, n]));
 			for (const n of data.nodes) {
 				const prev = old.get(n.id);
 				if (prev) Object.assign(n, { x: prev.x, y: prev.y, vx: prev.vx, vy: prev.vy });
 			}
-			const fresh = nodes.length === 0;
+			const fresh = nodes.length === 0 || viewChanged;
+			viewChanged = false;
 			nodes = data.nodes;
 			links = data.links;
 			counts = { notes: nodes.filter((n) => !n.missing).length, links: links.length };
@@ -146,6 +159,9 @@
 			toast.error(errorText(err));
 		}
 	}
+
+	/** Switching between the whole vault and a note's neighbourhood re-fits the view. */
+	let viewChanged = false;
 
 	function fit() {
 		if (!nodes.length || !width) return;
@@ -275,11 +291,15 @@
 		};
 	});
 
-	// Rebuild when notes are added, saved or synced, or the option changes.
+	// Rebuild when notes are added, saved or synced, or an option changes.
+	let lastView = '';
 	$effect(() => {
 		void notes.files;
 		void notes.contentVersion;
 		void settings.graphShowMissing;
+		const key = `${center}\n${settings.graphDepth}`;
+		if (key !== lastView) viewChanged = lastView !== '';
+		lastView = key;
 		rebuild();
 	});
 
@@ -315,5 +335,40 @@
 			{t('graph.showMissing')}
 		</label>
 		<Button variant="ghost" size="sm" class="h-6 px-2 text-xs" onclick={fit}>{t('graph.fit')}</Button>
+	</div>
+
+	<div
+		class="absolute top-3 right-3 flex items-center gap-1 rounded border bg-card/90 p-1 text-xs shadow-sm backdrop-blur"
+	>
+		<button
+			type="button"
+			class="rounded px-2 py-1 {!settings.graphLocal
+				? 'bg-accent font-medium text-foreground'
+				: 'text-muted-foreground hover:text-foreground'}"
+			onclick={() => update({ graphLocal: false })}>{t('graph.all')}</button
+		>
+		<button
+			type="button"
+			class="max-w-56 truncate rounded px-2 py-1 {settings.graphLocal
+				? 'bg-accent font-medium text-foreground'
+				: 'text-muted-foreground hover:text-foreground'} disabled:opacity-50"
+			disabled={!notes.graphCenter}
+			title={notes.graphCenter ?? ''}
+			onclick={() => update({ graphLocal: true })}
+			>{t('graph.around', { name: notes.graphCenter ? noteTitle(notes.graphCenter) : '…' })}</button
+		>
+		{#if settings.graphLocal}
+			<span class="mx-1 h-4 w-px bg-border"></span>
+			<span class="px-1 text-muted-foreground">{t('graph.depth')}</span>
+			{#each [1, 2, 3] as const as d}
+				<button
+					type="button"
+					class="size-6 rounded tabular-nums {settings.graphDepth === d
+						? 'bg-accent font-medium text-foreground'
+						: 'text-muted-foreground hover:text-foreground'}"
+					onclick={() => update({ graphDepth: d })}>{d}</button
+				>
+			{/each}
+		{/if}
 	</div>
 </div>

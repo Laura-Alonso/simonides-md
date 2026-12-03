@@ -199,6 +199,15 @@
 		}
 	}
 
+	/** Breadcrumb click: show that folder (or the note itself) in the file tree. */
+	function revealCrumb(i: number) {
+		if (!notes.current) return;
+		const parts = notes.current.split('/');
+		const path = i === crumbs.length - 1 ? notes.current : parts.slice(0, i + 1).join('/');
+		if (sidebar?.isCollapsed()) sidebar.expand();
+		notes.revealInTree(path);
+	}
+
 	const crumbs = $derived(notes.current ? notes.current.replace(/\.md$/i, '').split('/') : []);
 
 	// ---------- new note ----------
@@ -304,8 +313,13 @@
 		<div class="ml-2 flex min-w-0 flex-1 items-center gap-1 text-sm">
 			{#each crumbs as crumb, i}
 				{#if i > 0}<span class="text-header-fg/50">/</span>{/if}
-				<span class={i === crumbs.length - 1 ? 'truncate font-medium' : 'truncate text-header-fg/60'}
-					>{crumb}</span
+				<button
+					type="button"
+					class="truncate rounded px-0.5 hover:bg-header-fg/10 hover:text-header-fg {i === crumbs.length - 1
+						? 'font-medium'
+						: 'text-header-fg/60'}"
+					title={t('crumb.reveal')}
+					onclick={() => revealCrumb(i)}>{crumb}</button
 				>
 			{/each}
 			{#if notes.current && notes.saveState !== 'saved'}

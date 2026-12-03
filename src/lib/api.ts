@@ -1,4 +1,4 @@
-// Typed wrappers around the Tauri commands in src-tauri/src/{github,vault}.rs.
+// Typed wrappers around the Tauri commands in src-tauri/src/{github,vault,sync}.rs.
 import { invoke } from '@tauri-apps/api/core';
 
 export interface User {
@@ -59,7 +59,28 @@ export type SyncResult =
 	| { result: 'synced'; status: SyncStatus; pulled: boolean; pushed: boolean }
 	| { result: 'conflict'; files: string[] };
 
+export interface ConflictFile {
+	path: string;
+	/** This computer's version (null: deleted here). */
+	ours: string | null;
+	/** GitHub's version (null: deleted on GitHub). */
+	theirs: string | null;
+	/** Both versions with conflict markers around the differing parts. */
+	merged: string;
+	binary: boolean;
+}
+
+/** Final text of a conflicting file, or null to delete it. */
+export interface Resolution {
+	path: string;
+	content: string | null;
+}
+
 export const sync = {
 	status: () => invoke<SyncStatus>('sync_status'),
-	run: (login: string, name: string) => invoke<SyncResult>('sync_run', { login, name })
+	run: (login: string, name: string) => invoke<SyncResult>('sync_run', { login, name }),
+	conflicts: (oursLabel: string, theirsLabel: string) =>
+		invoke<ConflictFile[]>('sync_conflicts', { oursLabel, theirsLabel }),
+	resolve: (login: string, name: string, resolutions: Resolution[]) =>
+		invoke<SyncResult>('sync_resolve', { login, name, resolutions })
 };

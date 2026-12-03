@@ -29,6 +29,8 @@ pub fn run() {
             notes::notes_delete,
             sync::sync_status,
             sync::sync_run,
+            sync::sync_conflicts,
+            sync::sync_resolve,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

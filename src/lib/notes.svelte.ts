@@ -3,7 +3,7 @@
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { LinkIndex } from '$lib/markdown/links';
 import { mover, rewriteLinks } from '$lib/markdown/rename';
-import { sync as syncApi, type SyncResult, type SyncStatus } from '$lib/api';
+import { sync as syncApi, type Resolution, type SyncResult, type SyncStatus } from '$lib/api';
 
 const api = {
 	list: () => invoke<string[]>('notes_list'),
@@ -73,6 +73,8 @@ class Notes {
 
 	syncStatus = $state<SyncStatus | null>(null);
 	syncing = $state(false);
+	/** Files that conflicted in the last sync, until they are resolved. */
+	conflicts = $state<string[]>([]);
 	pending = $derived((this.syncStatus?.changed ?? 0) + (this.syncStatus?.ahead ?? 0));
 
 	private nextId = 1;
@@ -465,17 +467,33 @@ class Notes {
 		this.syncing = true;
 		try {
 			await this.flush();
-			const result = await syncApi.run(login, name);
-			if (result.result === 'synced') {
-				this.syncStatus = result.status;
-				if (result.pulled) await this.reloadFromDisk();
-			} else {
-				await this.refreshStatus();
-			}
-			return result;
+			return await this.afterSync(await syncApi.run(login, name));
 		} finally {
 			this.syncing = false;
 		}
+	}
+
+	/** Finish a sync that stopped on conflicts, with the user's choice for each file. */
+	async resolveConflicts(login: string, name: string, resolutions: Resolution[]): Promise<SyncResult> {
+		this.syncing = true;
+		try {
+			await this.flush();
+			return await this.afterSync(await syncApi.resolve(login, name, resolutions));
+		} finally {
+			this.syncing = false;
+		}
+	}
+
+	private async afterSync(result: SyncResult): Promise<SyncResult> {
+		if (result.result === 'synced') {
+			this.conflicts = [];
+			this.syncStatus = result.status;
+			if (result.pulled) await this.reloadFromDisk();
+		} else {
+			this.conflicts = result.files;
+			await this.refreshStatus();
+		}
+		return result;
 	}
 
 	/** Re-read the file list and the current note after files changed on disk. */

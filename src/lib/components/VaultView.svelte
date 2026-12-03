@@ -16,6 +16,7 @@
 	import GraphView from './GraphView.svelte';
 	import FindBar from './FindBar.svelte';
 	import SearchPalette from './SearchPalette.svelte';
+	import ConflictDialog from './ConflictDialog.svelte';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import FolderPlus from '@lucide/svelte/icons/folder-plus';
 	import { notes } from '$lib/notes.svelte';
@@ -47,6 +48,7 @@
 		'text-header-fg hover:bg-header-fg/10 hover:text-header-fg disabled:text-header-fg/40';
 
 	let headings = $state<Heading[]>([]);
+	let conflictOpen = $state(false);
 	let fileTree = $state<FileTree>();
 
 	// ---------- sidebar ----------
@@ -273,7 +275,8 @@
 			if (res.result === 'conflict') {
 				toast.error(t('sync.conflict', { files: res.files.join(', ') }), {
 					id: 'sync-conflict',
-					duration: Infinity
+					duration: Infinity,
+					action: { label: t('conflict.resolve'), onClick: () => (conflictOpen = true) }
 				});
 			} else if (!quiet || res.pulled || res.pushed) {
 				toast.success(res.pulled || res.pushed ? t('sync.done') : t('sync.upToDate'));
@@ -515,6 +518,16 @@
 			{/if}
 		</Button>
 
+		{#if notes.conflicts.length}
+			<Button
+				variant="destructive"
+				size="sm"
+				class="h-7"
+				onclick={() => (conflictOpen = true)}
+				>{t('conflict.button', { n: String(notes.conflicts.length) })}</Button
+			>
+		{/if}
+
 		<Button
 			variant="ghost"
 			size="icon"
@@ -748,6 +761,8 @@
 		</Resizable.Pane>
 	</Resizable.PaneGroup>
 </div>
+
+<ConflictDialog bind:open={conflictOpen} {user} />
 
 <SearchPalette bind:open={paletteOpen} bind:query={paletteQuery} {commands} onPick={pickResult} />
 

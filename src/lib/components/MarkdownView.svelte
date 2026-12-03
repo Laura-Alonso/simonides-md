@@ -25,10 +25,34 @@
 
 	$effect(() => onHeadings?.(rendered.headings));
 
+	// Every change re-renders the whole note: diagrams are drawn again and
+	// images reload, so for a moment the note is shorter and its scroller would
+	// jump up (very visible while typing in the split editor). Keep the old
+	// height until the new content has settled.
+	let renderSeq = 0;
+	$effect.pre(() => {
+		void rendered.html;
+		if (el?.offsetHeight) el.style.minHeight = `${el.offsetHeight}px`;
+	});
+
 	$effect(() => {
 		void rendered.html;
 		const isDark = dark;
-		tick().then(() => el && renderMermaid(el, isDark));
+		const seq = ++renderSeq;
+		tick().then(async () => {
+			const root = el;
+			if (!root) return;
+			try {
+				await renderMermaid(root, isDark);
+				await Promise.all(
+					[...root.querySelectorAll('img')].map((img) =>
+						img.complete ? null : img.decode().catch(() => {})
+					)
+				);
+			} finally {
+				if (seq === renderSeq) root.style.minHeight = '';
+			}
+		});
 	});
 
 	export function scrollToId(id: string) {
@@ -59,8 +83,8 @@
 			} else if (note) {
 				e.preventDefault();
 				hidePreview(0);
-				const newTab = e.metaKey || e.ctrlKey || e.button === 1;
-				await notes.open(note, heading ?? null, { newTab });
+				const here = (e.metaKey || e.ctrlKey) && e.button !== 1;
+				await notes.open(note, heading ?? null, { here });
 			} else if (missing !== undefined) {
 				e.preventDefault();
 				const newPath = notes.index.newNotePath(missing, path);

@@ -122,7 +122,12 @@
 		}
 	}
 
-	function search() {
+	/**
+	 * Find every match. `jump` moves to the first match on screen and scrolls
+	 * to it (a new query); without it (the note was edited) the current match
+	 * is kept and nothing scrolls, so typing in the editor never moves the preview.
+	 */
+	function search(jump: boolean) {
 		const root = scroller?.querySelector('article.markdown');
 		const ts = terms(query);
 		if (!open || !root || !ts.length) {
@@ -142,13 +147,17 @@
 					return range;
 				})
 			: [];
-		// Start at the first match on screen or below it, not back at the top.
-		const top = scroller!.getBoundingClientRect().top;
-		const below = matches.findIndex((m) => rectOf(m).bottom >= top);
-		current = below >= 0 ? below : 0;
+		if (jump) {
+			// Start at the first match on screen or below it, not back at the top.
+			const top = scroller!.getBoundingClientRect().top;
+			const below = matches.findIndex((m) => rectOf(m).bottom >= top);
+			current = below >= 0 ? below : 0;
+		} else {
+			current = Math.min(current, Math.max(matches.length - 1, 0));
+		}
 		paint();
 		measure();
-		reveal(current);
+		if (jump) reveal(current);
 	}
 
 	function go(step: number) {
@@ -168,13 +177,19 @@
 		open = false;
 	}
 
-	// Search again when the query, the bar or the rendered note changes.
+	// Search again when the query, the bar or the rendered note changes;
+	// only a new query (or opening the bar / another note) jumps to a match.
+	let lastSearch: { query: string; open: boolean; scroller: HTMLElement | undefined } | null = null;
 	$effect(() => {
-		void query;
-		void open;
 		void contentKey;
-		void scroller;
-		tick().then(() => requestAnimationFrame(search));
+		const now = { query, open, scroller };
+		const jump =
+			!lastSearch ||
+			lastSearch.query !== now.query ||
+			lastSearch.open !== now.open ||
+			lastSearch.scroller !== now.scroller;
+		lastSearch = now;
+		tick().then(() => requestAnimationFrame(() => search(jump)));
 	});
 
 	// Diagrams and images load late and move things: keep the rail in place.

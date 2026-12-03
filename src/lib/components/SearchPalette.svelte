@@ -18,7 +18,7 @@
 	}: {
 		open: boolean;
 		/** A result was chosen: open `path`, then find `query` in it. */
-		onPick: (path: string, query: string, newTab: boolean) => void;
+		onPick: (path: string, query: string, here: boolean) => void;
 	} = $props();
 
 	let query = $state('');
@@ -92,11 +92,12 @@
 		);
 	}
 
-	function pick(i: number, newTab: boolean) {
+	/** `here`: replace the active tab's note instead of opening a tab. */
+	function pick(i: number, here: boolean) {
 		const r = shown[i];
 		if (!r) return;
 		open = false;
-		onPick(r.path, r.hits ? query : '', newTab);
+		onPick(r.path, r.hits ? query : '', here);
 	}
 
 	function onkeydown(e: KeyboardEvent) {
@@ -166,7 +167,7 @@
 						: 'border-transparent hover:bg-accent/50'}"
 					onmousemove={() => (selected = i)}
 					onclick={(e) => pick(i, e.metaKey || e.ctrlKey)}
-					onauxclick={(e) => e.button === 1 && pick(i, true)}
+					onauxclick={(e) => e.button === 1 && pick(i, false)}
 				>
 					<span class="flex w-full items-center gap-2">
 						<FileText class="size-4 shrink-0 {i === selected ? 'text-primary' : 'text-muted-foreground'}" />
@@ -214,7 +215,7 @@
 		>
 			<span><kbd class="font-mono">↑↓</kbd> {t('search.navigate')}</span>
 			<span><kbd class="font-mono">↵</kbd> {t('search.open')}</span>
-			<span><kbd class="font-mono">⌘↵</kbd> {t('search.newTab')}</span>
+			<span><kbd class="font-mono">⌘↵</kbd> {t('search.here')}</span>
 			<span class="ml-auto">{t('search.tip')}</span>
 		</div>
 	</Dialog.Content>

@@ -147,8 +147,8 @@
 					: 'text-sidebar-foreground'}"
 				style:padding-left="{depth * 12 + 24}px"
 				title={file}
-				onclick={(e) => notes.open(file, null, { newTab: e.metaKey || e.ctrlKey })}
-				onauxclick={(e) => e.button === 1 && notes.open(file, null, { newTab: true })}
+				onclick={(e) => notes.open(file, null, { here: e.metaKey || e.ctrlKey })}
+				onauxclick={(e) => e.button === 1 && notes.open(file)}
 			>
 				{noteTitle(file)}
 			</button>

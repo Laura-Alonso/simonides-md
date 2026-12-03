@@ -141,40 +141,44 @@ class Notes {
 	}
 
 	/**
-	 * Open a note. In a note tab it replaces the tab's note (adding to its
-	 * history); from the graph it reuses a tab already showing that note or
-	 * opens a new one. `newTab` always opens a new tab (Cmd/Ctrl+click).
+	 * Open a note. By default it never covers the note you are looking at: it
+	 * goes to a tab already showing that note, fills the active tab if it is
+	 * empty, or opens a new tab next to the active one. `here` (Cmd/Ctrl+click)
+	 * replaces the active tab's note instead, adding to its back/forward history.
 	 */
-	async open(path: string, heading: string | null = null, opts: { newTab?: boolean } = {}) {
+	async open(path: string, heading: string | null = null, opts: { here?: boolean } = {}) {
 		const active = this.active;
-		if (opts.newTab || !active || active.kind === 'graph') {
-			const existing = opts.newTab ? null : this.tabs.find((t) => tabPath(t) === path);
-			if (existing) {
-				await this.switchTab(existing.id);
-				this.scrollTo = heading;
-			} else {
-				await this.flush();
-				const tab = this.makeTab('note', path);
-				this.tabs.push(tab);
-				this.activeId = tab.id;
-				await this.load(path, heading);
-			}
-		} else if (path === this.current) {
+		if (path === this.current) {
 			this.scrollTo = heading;
-		} else {
-			await this.flush();
+			return;
+		}
+		const existing = opts.here ? null : this.tabs.find((t) => tabPath(t) === path);
+		if (existing) {
+			await this.switchTab(existing.id);
+			this.scrollTo = heading;
+			return;
+		}
+		await this.flush();
+		if (active?.kind === 'note' && (opts.here || !tabPath(active))) {
 			active.history = [...active.history.slice(0, active.pos + 1), path];
 			active.pos = active.history.length - 1;
-			await this.load(path, heading);
+		} else {
+			this.insertTab(this.makeTab('note', path));
 		}
+		await this.load(path, heading);
 		this.saveTabs();
+	}
+
+	/** Add a tab right after the active one and make it active. */
+	private insertTab(tab: Tab) {
+		const i = this.tabs.findIndex((t) => t.id === this.activeId);
+		this.tabs.splice(i < 0 ? this.tabs.length : i + 1, 0, tab);
+		this.activeId = tab.id;
 	}
 
 	async newTab() {
 		await this.flush();
-		const tab = this.makeTab('note');
-		this.tabs.push(tab);
-		this.activeId = tab.id;
+		this.insertTab(this.makeTab('note'));
 		await this.load(null);
 		this.saveTabs();
 	}
@@ -183,9 +187,7 @@ class Notes {
 		const existing = this.tabs.find((t) => t.kind === 'graph');
 		if (existing) return this.switchTab(existing.id);
 		await this.flush();
-		const tab = this.makeTab('graph');
-		this.tabs.push(tab);
-		this.activeId = tab.id;
+		this.insertTab(this.makeTab('graph'));
 		await this.load(null);
 		this.saveTabs();
 	}

@@ -237,7 +237,7 @@
 		if (d.moved) return;
 		try {
 			if (d.node.missing) await notes.create(d.node.id);
-			else await notes.open(d.node.id, null, { newTab: e.metaKey || e.ctrlKey });
+			else await notes.open(d.node.id, null, { here: e.metaKey || e.ctrlKey });
 		} catch (err) {
 			toast.error(errorText(err));
 		}

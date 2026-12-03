@@ -67,9 +67,9 @@
 	let previewScroller = $state<HTMLElement>();
 
 	/** A ⌘K result: open the note and highlight the searched words in it. */
-	function pickResult(path: string, query: string, newTab: boolean) {
+	function pickResult(path: string, query: string, here: boolean) {
 		run(async () => {
-			await notes.open(path, null, { newTab });
+			await notes.open(path, null, { here });
 			findQuery = query;
 			findOpen = !!query;
 		});

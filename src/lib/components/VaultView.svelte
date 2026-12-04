@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The main app screen: header + tabs, file tree | active tab
 	// (note in read mode with TOC, editor + live preview, or the graph).
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
@@ -17,6 +17,8 @@
 	import FindBar from './FindBar.svelte';
 	import SearchPalette from './SearchPalette.svelte';
 	import ConflictDialog from './ConflictDialog.svelte';
+	import HelpPanel from './HelpPanel.svelte';
+	import CircleHelp from '@lucide/svelte/icons/circle-help';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import FolderPlus from '@lucide/svelte/icons/folder-plus';
 	import { notes } from '$lib/notes.svelte';
@@ -49,6 +51,12 @@
 
 	let headings = $state<Heading[]>([]);
 	let conflictOpen = $state(false);
+	let helpPanel = $state<HelpPanel>();
+
+	function toggleHelp() {
+		update({ helpOpen: !settings.helpOpen });
+		if (settings.helpOpen) tick().then(() => helpPanel?.focus());
+	}
 	let fileTree = $state<FileTree>();
 
 	// ---------- sidebar ----------
@@ -151,6 +159,7 @@
 			when: !!notes.current,
 			run: () => confirmDelete(notes.current!)
 		},
+		{ id: 'help', label: t('cmd.help'), shortcut: '⌘/', run: toggleHelp },
 		{ id: 'theme', label: t('cmd.theme'), run: toggleTheme },
 		{ id: 'language', label: t('cmd.language'), run: toggleLocale },
 		{ id: 'full-width', label: t('cmd.fullWidth'), run: () => update({ fullWidth: !settings.fullWidth }) }
@@ -381,7 +390,10 @@
 	function onkeydown(e: KeyboardEvent) {
 		const mod = e.metaKey || e.ctrlKey;
 		const key = e.key.toLowerCase();
-		if (mod && e.shiftKey && key === 'p') {
+		if (mod && e.key === '/') {
+			e.preventDefault();
+			toggleHelp();
+		} else if (mod && e.shiftKey && key === 'p') {
 			e.preventDefault();
 			openPalette(true);
 		} else if (mod && (key === 'k' || key === 'p' || (e.shiftKey && key === 'f'))) {
@@ -552,6 +564,14 @@
 
 		<Button
 			variant="ghost"
+			size="icon"
+			class="size-8 {onHeader} {settings.helpOpen ? 'text-tab-active-fg' : ''}"
+			title="{t('help.open')} (⌘/Ctrl+/)"
+			aria-pressed={settings.helpOpen}
+			onclick={toggleHelp}><CircleHelp class="size-4" /></Button
+		>
+		<Button
+			variant="ghost"
 			size="sm"
 			class="w-10 font-semibold tracking-wide {onHeader}"
 			title={t('app.language')}
@@ -613,7 +633,8 @@
 	</header>
 	<TabBar />
 
-	<Resizable.PaneGroup direction="horizontal" autoSaveId="simonides-md-layout" class="min-h-0 flex-1">
+	<div class="flex min-h-0 flex-1">
+	<Resizable.PaneGroup direction="horizontal" autoSaveId="simonides-md-layout" class="min-h-0 min-w-0 flex-1">
 		<Resizable.Pane
 			bind:this={sidebar}
 			defaultSize={20}
@@ -760,6 +781,10 @@
 			{/if}
 		</Resizable.Pane>
 	</Resizable.PaneGroup>
+	{#if settings.helpOpen}
+		<HelpPanel bind:this={helpPanel} onClose={() => update({ helpOpen: false })} />
+	{/if}
+	</div>
 </div>
 
 <ConflictDialog bind:open={conflictOpen} {user} />

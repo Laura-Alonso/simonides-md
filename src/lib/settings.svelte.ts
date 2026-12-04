@@ -19,11 +19,13 @@ interface Settings {
 	tocCollapsed: boolean;
 	/** Reading text spans the whole pane instead of a comfortable line length. */
 	fullWidth: boolean;
+	/** The manual (shortcuts and features) is open on the right. */
+	helpOpen: boolean;
 	/** Whole-interface zoom (webview zoom factor), changed with ⌘/Ctrl + − / = / 0. */
 	zoom: number;
 }
 
-const defaults: Settings = { autoSync: false, autoSyncMinutes: 5, graphShowMissing: true, graphLocal: false, graphDepth: 1, tocCollapsed: false, fullWidth: false, zoom: DEFAULT_ZOOM };
+const defaults: Settings = { autoSync: false, autoSyncMinutes: 5, graphShowMissing: true, graphLocal: false, graphDepth: 1, tocCollapsed: false, fullWidth: false, helpOpen: false, zoom: DEFAULT_ZOOM };
 
 function load(): Settings {
 	try {

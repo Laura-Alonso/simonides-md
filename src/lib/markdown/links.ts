@@ -43,6 +43,16 @@ export function slugify(text: string): string {
 		.replace(/\s/g, '-');
 }
 
+/**
+ * Whether two heading ids name the same heading, ignoring the extra hyphens
+ * that emoji and punctuation leave: GitHub makes "## 🔧 Skills" `#-skills`,
+ * but people also write `[[Note#Skills]]`.
+ */
+export function sameSlug(a: string, b: string): boolean {
+	const loose = (s: string) => s.replace(/-+/g, '-').replace(/^-|-$/g, '');
+	return a === b || loose(a) === loose(b);
+}
+
 /** Index of the vault's notes for resolving `[[wiki links]]` and relative links. */
 export class LinkIndex {
 	private byPath = new Map<string, string>();

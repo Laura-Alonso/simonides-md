@@ -13,7 +13,7 @@ import taskLists from 'markdown-it-task-lists';
 import { full as emoji } from 'markdown-it-emoji';
 import hljs from 'highlight.js/lib/common';
 import DOMPurify from 'dompurify';
-import { LinkIndex, dirname, joinPath, slugify } from './links';
+import { LinkIndex, dirname, joinPath, sameSlug, slugify } from './links';
 import { t, type Key } from '$lib/i18n.svelte';
 import { parseFrontmatter } from './frontmatter';
 
@@ -137,7 +137,7 @@ function headingIds(md: MarkdownIt) {
 			if (tok.type !== 'heading_open') return;
 			const inline = state.tokens[i + 1];
 			const text = (inline.children ?? [])
-				.filter((c) => c.type === 'text' || c.type === 'code_inline')
+				.filter((c) => c.type === 'text' || c.type === 'code_inline' || c.type === 'emoji')
 				.map((c) => c.content)
 				.join('');
 			const base = slugify(text) || 'section';
@@ -365,7 +365,8 @@ export function sectionOf(source: string, slug: string): string {
 		const m = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(lines[i]);
 		if (!m) continue;
 		if (start < 0) {
-			if (slugify(m[2]) === slug) {
+			// `:wrench:` shortcodes become an emoji, which slugify drops anyway.
+			if (sameSlug(slugify(m[2].replace(/:[\w+-]+:/g, '🙂')), slug)) {
 				start = i;
 				level = m[1].length;
 			}

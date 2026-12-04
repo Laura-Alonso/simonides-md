@@ -147,3 +147,22 @@ describe('sectionOf', () => {
 		expect(sectionOf(src, 'missing')).toBe(src);
 	});
 });
+
+describe('emoji headings', () => {
+	it('give the same anchor as GitHub, with shortcodes or the emoji itself', () => {
+		expect(html('## :wrench: Skills')).toContain('id="-skills"');
+		expect(html('## 🔧 Skills')).toContain('id="-skills"');
+		expect(renderMarkdown('## :wrench: Skills', env()).headings[0].text).toBe('🔧 Skills');
+		expect(html('[Ver más abajo](#-skills)')).toContain('data-heading="-skills"');
+	});
+
+	it('are found by sections and loose ids too', async () => {
+		const { sectionOf } = await import('./render');
+		const { sameSlug } = await import('./links');
+		expect(sectionOf('# A\n## :wrench: Skills\nx\n## B', '-skills')).toBe('## :wrench: Skills\nx');
+		expect(sectionOf('# A\n## :wrench: Skills\nx\n## B', 'skills')).toBe('## :wrench: Skills\nx');
+		expect(sameSlug('-skills', 'skills')).toBe(true);
+		expect(sameSlug('21--title', '21-title')).toBe(true);
+		expect(sameSlug('skills', 'skill')).toBe(false);
+	});
+});

@@ -8,6 +8,7 @@
 	import { renderMarkdown, previewSource, sectionOf, type Heading } from '$lib/markdown/render';
 	import { renderMermaid } from '$lib/markdown/mermaid';
 	import { notes } from '$lib/notes.svelte';
+	import { sameSlug } from '$lib/markdown/links';
 	import { errorText, t } from '$lib/i18n.svelte';
 
 	let {
@@ -111,7 +112,13 @@
 	});
 
 	export function scrollToId(id: string) {
-		const target = el?.querySelector(`[id="${CSS.escape(id)}"]`);
+		// Exact id first; otherwise a heading whose id differs only in hyphens
+		// (e.g. `#skills` for "## 🔧 Skills", whose id is `-skills`).
+		const target =
+			el?.querySelector(`[id="${CSS.escape(id)}"]`) ??
+			[...(el?.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]') ?? [])].find(
+				(h) => !h.closest('.embed-body') && sameSlug(h.id, id)
+			);
 		target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 	}
 

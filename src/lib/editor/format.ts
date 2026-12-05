@@ -1,56 +1,60 @@
-// Formatting helpers for the editor: ⌘B / ⌘I / ⌘⇧X / ⌘⇧C toggle a wrapper
+// Formatting helpers for the editor: ⌘B / ⌘I / ⌘U / ⌘⇧X / ⌘⇧C toggle a wrapper
 // around the selection, and pasting a URL over selected text makes a link.
 import { EditorSelection, type EditorState, type TransactionSpec } from '@codemirror/state';
 import type { EditorView, KeyBinding } from '@codemirror/view';
 
 /**
- * Wrap every selection range in `mark` (e.g. "**"), or unwrap it when the
- * marks are already there (inside or just outside the selection). With an
- * empty selection the cursor ends up between the two marks.
+ * Wrap every selection range in `open`…`close` (e.g. "**", or "<u>" and
+ * "</u>"), or unwrap it when the marks are already there (inside or just
+ * outside the selection). With an empty selection the cursor ends up between
+ * the two marks.
  */
-export function toggleWrap(state: EditorState, mark: string): TransactionSpec {
-	const n = mark.length;
+export function toggleWrap(state: EditorState, open: string, close = open): TransactionSpec {
+	const a = open.length;
+	const b = close.length;
 	return state.changeByRange((range) => {
 		const text = state.sliceDoc(range.from, range.to);
 		// **word** selected, marks included.
-		if (text.length >= 2 * n && text.startsWith(mark) && text.endsWith(mark)) {
+		if (text.length >= a + b && text.startsWith(open) && text.endsWith(close)) {
 			return {
-				changes: { from: range.from, to: range.to, insert: text.slice(n, -n) },
-				range: EditorSelection.range(range.from, range.to - 2 * n)
+				changes: { from: range.from, to: range.to, insert: text.slice(a, -b) },
+				range: EditorSelection.range(range.from, range.to - a - b)
 			};
 		}
 		// word selected, marks just outside it.
-		const before = state.sliceDoc(range.from - n, range.from);
-		const after = state.sliceDoc(range.to, range.to + n);
-		if (before === mark && after === mark) {
+		const before = state.sliceDoc(range.from - a, range.from);
+		const after = state.sliceDoc(range.to, range.to + b);
+		if (before === open && after === close) {
 			return {
 				changes: [
-					{ from: range.from - n, to: range.from },
-					{ from: range.to, to: range.to + n }
+					{ from: range.from - a, to: range.from },
+					{ from: range.to, to: range.to + b }
 				],
-				range: EditorSelection.range(range.from - n, range.to - n)
+				range: EditorSelection.range(range.from - a, range.to - a)
 			};
 		}
 		return {
 			changes: [
-				{ from: range.from, insert: mark },
-				{ from: range.to, insert: mark }
+				{ from: range.from, insert: open },
+				{ from: range.to, insert: close }
 			],
-			range: EditorSelection.range(range.from + n, range.to + n)
+			range: EditorSelection.range(range.from + a, range.to + a)
 		};
 	});
 }
 
 const wrap =
-	(mark: string) =>
+	(open: string, close = open) =>
 	(view: EditorView): boolean => {
-		view.dispatch(toggleWrap(view.state, mark), { scrollIntoView: true, userEvent: 'input' });
+		view.dispatch(toggleWrap(view.state, open, close), { scrollIntoView: true, userEvent: 'input' });
 		return true;
 	};
 
 export const formatKeymap: KeyBinding[] = [
 	{ key: 'Mod-b', run: wrap('**') },
 	{ key: 'Mod-i', run: wrap('*') },
+	// Markdown has no underline: GitHub and the viewer both render <u>.
+	{ key: 'Mod-u', run: wrap('<u>', '</u>') },
 	{ key: 'Mod-Shift-x', run: wrap('~~') },
 	{ key: 'Mod-Shift-c', run: wrap('`') }
 ];

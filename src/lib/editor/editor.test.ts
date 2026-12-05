@@ -30,6 +30,16 @@ describe('toggleWrap', () => {
 		expect(s.doc.toString()).toBe('a``b');
 		expect(s.selection.main.head).toBe(2);
 	});
+
+	it('wraps with different opening and closing marks (underline)', () => {
+		const s0 = stateWith('a word here', 2, 6);
+		const s1 = apply(s0, toggleWrap(s0, '<u>', '</u>'));
+		expect(s1.doc.toString()).toBe('a <u>word</u> here');
+		expect(s1.sliceDoc(s1.selection.main.from, s1.selection.main.to)).toBe('word');
+		expect(apply(s1, toggleWrap(s1, '<u>', '</u>')).doc.toString()).toBe('a word here');
+		const s2 = stateWith('<u>x</u>', 0, 8);
+		expect(apply(s2, toggleWrap(s2, '<u>', '</u>')).doc.toString()).toBe('x');
+	});
 });
 
 describe('linkOnPaste', () => {

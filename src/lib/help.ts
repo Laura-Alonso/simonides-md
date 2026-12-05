@@ -55,6 +55,7 @@ export const HELP: HelpSection[] = [
 			{ text: 'help.save', keys: ['Mod+S'] },
 			{ text: 'help.bold', keys: ['Mod+B'] },
 			{ text: 'help.italic', keys: ['Mod+I'] },
+			{ text: 'help.underline', keys: ['Mod+U'] },
 			{ text: 'help.strike', keys: ['Shift+Mod+X'] },
 			{ text: 'help.inlineCode', keys: ['Shift+Mod+C'] },
 			{ text: 'help.wikiComplete', code: '[[' },

@@ -1,14 +1,18 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
+  "description": "Capability for the main window and the reader window",
   "windows": [
-    "main"
+    "main",
+    "reader"
   ],
   "permissions": [
     "core:default",
     "opener:default",
     "core:window:allow-destroy",
-    "core:webview:allow-set-webview-zoom"
+    "core:webview:allow-set-webview-zoom",
+    "core:webview:allow-create-webview-window",
+    "core:window:allow-set-focus",
+    "core:window:allow-set-title"
   ]
 }

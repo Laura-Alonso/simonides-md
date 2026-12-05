@@ -37,3 +37,7 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# macOS: turn on the webview's spell checker (see `enable_spell_checking` in lib.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSUserDefaults", "NSString", "NSObject"] }

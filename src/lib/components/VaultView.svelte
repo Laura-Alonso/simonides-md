@@ -25,6 +25,16 @@
 	import { settings, update, AUTO_SYNC_MINUTES } from '$lib/settings.svelte';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
 	import Waypoints from '@lucide/svelte/icons/waypoints';
+	import AppWindow from '@lucide/svelte/icons/app-window';
+	import {
+		EV,
+		on,
+		toReader,
+		openReaderWindow,
+		closeReaderWindow,
+		type OpenRequest,
+		type ReaderState
+	} from '$lib/reader';
 	import { dirname, joinPath } from '$lib/markdown/links';
 	import { extractLinks, type Heading } from '$lib/markdown/render';
 	import type { User, Vault } from '$lib/api';
@@ -162,6 +172,8 @@
 		{ id: 'help', label: t('cmd.help'), shortcut: '⌘/', run: toggleHelp },
 		{ id: 'theme', label: t('cmd.theme'), run: toggleTheme },
 		{ id: 'language', label: t('cmd.language'), run: toggleLocale },
+		{ id: 'reader-window', label: t('cmd.readerWindow'), run: openReader },
+		{ id: 'spellcheck', label: t('cmd.spellcheck'), run: () => update({ spellcheck: !settings.spellcheck }) },
 		{ id: 'full-width', label: t('cmd.fullWidth'), run: () => update({ fullWidth: !settings.fullWidth }) }
 	]);
 	let findOpen = $state(false);
@@ -230,8 +242,37 @@
 
 	function onEditorScroll(line: number) {
 		editorLine = line;
+		if (readerOpen) toReader(EV.line, line);
 		if (driver === 'editor') alignPreview();
 	}
+
+	// ---------- preview in another window ----------
+	/** The reader window is open: in edit mode the editor takes the whole pane. */
+	let readerOpen = $state(false);
+
+	function openReader() {
+		run(async () => {
+			if (notes.current) notes.editing = true;
+			await openReaderWindow('simonides-md', () => (readerOpen = false));
+			readerOpen = true;
+		});
+	}
+
+	const readerState = (): ReaderState => ({
+		root: notes.root,
+		files: $state.snapshot(notes.files),
+		path: notes.current,
+		content: notes.content,
+		contentVersion: notes.contentVersion
+	});
+
+	// Send the note to the reader as it changes (at most every 120 ms while typing).
+	$effect(() => {
+		if (!readerOpen) return;
+		const state = readerState();
+		const timer = setTimeout(() => toReader(EV.state, state), 120);
+		return () => clearTimeout(timer);
+	});
 
 	function onPreviewScroll() {
 		if (ignorePreviewScroll || driver !== 'preview' || !previewScroller) return;
@@ -257,8 +298,20 @@
 			.then(() => doSync(true))
 			.catch((err) => toast.error(errorText(err)));
 
+		// The reader window asks for the note when it opens; its links open here.
+		const offReader = [
+			on(EV.ready, () => {
+				readerOpen = true;
+				toReader(EV.state, readerState());
+				if (notes.editing) toReader(EV.line, editorLine);
+			}),
+			on<OpenRequest>(EV.open, (r) => run(() => notes.open(r.path, r.heading, { here: r.here }))),
+			on<string>(EV.create, (path) => run(() => notes.create(path)))
+		];
+
 		// Closing the window: always save; with auto-sync on, sync first (max 15 s).
 		const unlisten = getCurrentWindow().onCloseRequested(async () => {
+			await closeReaderWindow().catch(() => {});
 			await notes.flush().catch(() => {});
 			if (settings.autoSync && notes.pending > 0) {
 				toast.loading(t('sync.closing'));
@@ -267,6 +320,7 @@
 		});
 		return () => {
 			unlisten.then((fn) => fn());
+			offReader.forEach((p) => p.then((off) => off()));
 		};
 	});
 
@@ -547,6 +601,14 @@
 			title="{t('graph.open')} (⌘/Ctrl+G)"
 			onclick={() => run(() => notes.openGraph())}><Waypoints class="size-4" /></Button
 		>
+		<Button
+			variant="ghost"
+			size="icon"
+			class="size-8 {onHeader} {readerOpen ? 'text-tab-active-fg' : ''}"
+			title={t('reader.open')}
+			aria-pressed={readerOpen}
+			onclick={openReader}><AppWindow class="size-4" /></Button
+		>
 
 		{#if notes.current}
 			<Button
@@ -625,6 +687,12 @@
 				>
 					{t('reading.fullWidth')}
 				</DropdownMenu.CheckboxItem>
+				<DropdownMenu.CheckboxItem
+					checked={settings.spellcheck}
+					onCheckedChange={(v) => update({ spellcheck: v })}
+				>
+					{t('editor.spellcheck')}
+				</DropdownMenu.CheckboxItem>
 				<DropdownMenu.Separator />
 				<DropdownMenu.Item onSelect={() => leave(onChangeVault)}>{t('vault.change')}</DropdownMenu.Item>
 				<DropdownMenu.Item onSelect={() => leave(onLogout)}>{t('repos.logout')}</DropdownMenu.Item>
@@ -697,6 +765,16 @@
 						<p class="text-sm text-muted-foreground">{t('note.pick')}</p>
 					{/if}
 				</div>
+			{:else if notes.editing && readerOpen}
+				<!-- The preview is in the other window: the editor takes the whole pane. -->
+				<Editor
+					bind:this={editor}
+					value={notes.content}
+					docKey={`${notes.current}#${notes.revision}`}
+					path={notes.current}
+					onChange={(text) => notes.edit(text)}
+					onScrollLine={onEditorScroll}
+				/>
 			{:else if notes.editing}
 				<Resizable.PaneGroup direction="horizontal">
 					<Resizable.Pane defaultSize={50} minSize={25} class="border-r">

@@ -4,8 +4,24 @@ mod notes;
 mod sync;
 mod vault;
 
+/// WKWebView only underlines misspelled words when the app's
+/// `WebContinuousSpellCheckingEnabled` default is on, and it starts off. Turn it
+/// on unless it was set before; the editor's `spellcheck` attribute (the
+/// app's own setting) still decides whether its text is checked.
+#[cfg(target_os = "macos")]
+fn enable_spell_checking() {
+    use objc2_foundation::{NSString, NSUserDefaults};
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str("WebContinuousSpellCheckingEnabled");
+    if defaults.objectForKey(&key).is_none() {
+        defaults.setBool_forKey(true, &key);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    enable_spell_checking();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![

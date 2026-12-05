@@ -45,6 +45,9 @@ const en = {
 	'move.doneLinks': 'Moved {name}; {links} link(s) updated in {notes} note(s)',
 	'crumb.reveal': 'Show in the file tree',
 	'reading.fullWidth': 'Text across the full width',
+	'editor.spellcheck': 'Spell checking in the editor',
+	'reader.open': 'Preview in another window',
+	'reader.empty': 'Open a note in the main window to see it here.',
 	'note.properties': 'Properties',
 	'note.embedLoop': 'Embedded note not shown (it would repeat itself)',
 	'editor.imageSaved': 'Image saved in attachments/',
@@ -163,6 +166,8 @@ const en = {
 	'help.editorFind': 'Find and replace inside the editor',
 	'help.undo': 'Undo / redo',
 	'help.scrollSync': 'In the split view the preview follows the editor (and the other way round)',
+	'help.readerWindow': 'Edit here and read in a second window (e.g. on another monitor): it follows the note, your typing and the editor\'s scroll. Its links open here. It remembers where you left it',
+	'help.spellcheck': 'Avatar menu → "Spell checking in the editor" underlines misspelled words with your system\'s checker; right-click one for suggestions',
 	'help.syntax': 'Markdown',
 	'help.sLink': 'Link to a note by its name',
 	'help.sLabel': 'Link with your own text',
@@ -226,6 +231,8 @@ const en = {
 	'cmd.theme': 'Switch light / dark theme',
 	'cmd.language': 'Cambiar a español',
 	'cmd.fullWidth': 'Toggle full-width text',
+	'cmd.spellcheck': 'Toggle spell checking',
+	'cmd.readerWindow': 'Open the preview in another window',
 	'tree.open': 'Open in a new tab',
 	'tree.openHere': 'Open in this tab',
 	'tree.copyLink': 'Copy [[link]]',
@@ -315,6 +322,9 @@ const es: Record<Key, string> = {
 	'move.doneLinks': '{name} movido; {links} enlace(s) actualizado(s) en {notes} nota(s)',
 	'crumb.reveal': 'Mostrar en el árbol de archivos',
 	'reading.fullWidth': 'Texto a todo el ancho',
+	'editor.spellcheck': 'Corrector ortográfico en el editor',
+	'reader.open': 'Vista previa en otra ventana',
+	'reader.empty': 'Abre una nota en la ventana principal para verla aquí.',
 	'note.properties': 'Propiedades',
 	'note.embedLoop': 'Nota incrustada no mostrada (se repetiría a sí misma)',
 	'editor.imageSaved': 'Imagen guardada en attachments/',
@@ -433,6 +443,8 @@ const es: Record<Key, string> = {
 	'help.editorFind': 'Buscar y reemplazar dentro del editor',
 	'help.undo': 'Deshacer / rehacer',
 	'help.scrollSync': 'En la vista dividida, la vista previa sigue al editor (y al revés)',
+	'help.readerWindow': 'Edita aquí y lee en una segunda ventana (por ejemplo, en otro monitor): sigue la nota, lo que escribes y el scroll del editor. Sus enlaces se abren aquí. Recuerda dónde la dejaste',
+	'help.spellcheck': 'Menú del avatar → "Corrector ortográfico en el editor" subraya las palabras mal escritas con el corrector del sistema; clic derecho sobre una para ver sugerencias',
 	'help.syntax': 'Markdown',
 	'help.sLink': 'Enlace a una nota por su nombre',
 	'help.sLabel': 'Enlace con tu propio texto',
@@ -496,6 +508,8 @@ const es: Record<Key, string> = {
 	'cmd.theme': 'Cambiar tema claro / oscuro',
 	'cmd.language': 'Switch to English',
 	'cmd.fullWidth': 'Texto a todo el ancho (sí/no)',
+	'cmd.spellcheck': 'Corrector ortográfico (sí/no)',
+	'cmd.readerWindow': 'Abrir la vista previa en otra ventana',
 	'tree.open': 'Abrir en una pestaña nueva',
 	'tree.openHere': 'Abrir en esta pestaña',
 	'tree.copyLink': 'Copiar [[enlace]]',
@@ -553,6 +567,13 @@ function initialLocale(): Locale {
 }
 
 export const i18n = $state({ locale: initialLocale() });
+
+// The other window (the reader) changed the language: follow it.
+if (typeof window !== 'undefined') {
+	window.addEventListener('storage', (e) => {
+		if (e.key === 'locale' && (e.newValue === 'en' || e.newValue === 'es')) i18n.locale = e.newValue;
+	});
+}
 
 export function setLocale(locale: Locale) {
 	i18n.locale = locale;

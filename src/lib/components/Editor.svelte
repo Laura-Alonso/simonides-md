@@ -2,7 +2,7 @@
 	// Raw Markdown editor (CodeMirror 6). The parent owns the text.
 	import { onMount } from 'svelte';
 	import { EditorView, basicSetup } from 'codemirror';
-	import { EditorState, Prec } from '@codemirror/state';
+	import { Compartment, EditorState, Prec } from '@codemirror/state';
 	import { keymap } from '@codemirror/view';
 	import { toast } from 'svelte-sonner';
 	import { markdown } from '@codemirror/lang-markdown';
@@ -16,6 +16,7 @@
 	import { renderMarkdown } from '$lib/markdown/render';
 	import { notes } from '$lib/notes.svelte';
 	import { errorText, t } from '$lib/i18n.svelte';
+	import { settings } from '$lib/settings.svelte';
 
 	let {
 		value,
@@ -166,6 +167,11 @@
 		}
 	});
 
+	// The webview's own spell checker (the operating system's, with its languages).
+	const spelling = new Compartment();
+	const spellAttrs = (on: boolean) =>
+		EditorView.contentAttributes.of({ spellcheck: on ? 'true' : 'false', autocorrect: 'off', autocapitalize: 'off' });
+
 	function makeState(doc: string) {
 		return EditorState.create({
 			doc,
@@ -181,6 +187,7 @@
 				]),
 				Prec.high(keymap.of(formatKeymap)),
 				pasteAndDrop,
+				spelling.of(spellAttrs(settings.spellcheck)),
 				EditorView.updateListener.of((u) => {
 					if (u.docChanged) onChange(u.state.doc.toString());
 				})
@@ -227,6 +234,11 @@
 			view?.scrollDOM.removeEventListener('scroll', onScroll);
 			view?.destroy();
 		};
+	});
+
+	$effect(() => {
+		const on = settings.spellcheck;
+		view?.dispatch({ effects: spelling.reconfigure(spellAttrs(on)) });
 	});
 
 	// A different note was opened: replace the document (fresh undo history).

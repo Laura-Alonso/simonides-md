@@ -65,7 +65,9 @@ export const HELP: HelpSection[] = [
 			{ text: 'help.dragLink' },
 			{ text: 'help.editorFind', keys: ['Mod+F'] },
 			{ text: 'help.undo', keys: ['Mod+Z', 'Shift+Mod+Z'] },
-			{ text: 'help.scrollSync' }
+			{ text: 'help.scrollSync' },
+			{ text: 'help.readerWindow' },
+			{ text: 'help.spellcheck' }
 		]
 	},
 	{

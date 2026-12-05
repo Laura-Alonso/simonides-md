@@ -5,14 +5,18 @@
 	import GithubLogin from '$lib/components/GithubLogin.svelte';
 	import RepoPicker from '$lib/components/RepoPicker.svelte';
 	import VaultView from '$lib/components/VaultView.svelte';
+	import ReaderWindow from '$lib/components/ReaderWindow.svelte';
+	import { isReaderWindow } from '$lib/reader';
 	import { github, vault as vaultApi, type User, type Vault } from '$lib/api';
 	import { i18n, setLocale, t, errorText, type Locale } from '$lib/i18n.svelte';
 
+	const reader = isReaderWindow();
 	let ready = $state(false);
 	let user = $state<User | null>(null);
 	let vault = $state<Vault | null>(null);
 
 	onMount(async () => {
+		if (reader) return;
 		try {
 			[user, vault] = await Promise.all([github.currentUser(), vaultApi.get()]);
 		} catch (err) {
@@ -33,7 +37,9 @@
 	}
 </script>
 
-{#if ready && user && vault}
+{#if reader}
+	<ReaderWindow />
+{:else if ready && user && vault}
 	<VaultView {vault} {user} onChangeVault={changeVault} onLogout={logout} />
 {:else}
 	<main class="relative flex min-h-screen items-center justify-center bg-background p-4 text-foreground">

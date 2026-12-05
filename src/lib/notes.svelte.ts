@@ -87,6 +87,25 @@ class Notes {
 	private allCache: Map<string, string> | null = null;
 	private allVersion = -1;
 
+	/**
+	 * Set in the reader window: links there are opened (or created) by the
+	 * main window, which owns the tabs and writes to disk.
+	 */
+	remote: { open(path: string, heading: string | null, here: boolean): void; create(path: string): void } | null =
+		null;
+
+	/** In the reader window: show what the main window sent. Never writes. */
+	mirror(s: { root: string; files: string[]; path: string | null; content: string; contentVersion: number }) {
+		if (s.contentVersion !== this.contentVersion) {
+			this.cache.clear(); // embeds and hover previews read again
+			this.contentVersion = s.contentVersion;
+		}
+		this.root = s.root;
+		if (s.files.join('\n') !== this.files.join('\n')) this.files = s.files;
+		this.current = s.path;
+		this.content = s.content;
+	}
+
 	async init(root: string) {
 		this.root = root;
 		this.current = null;
@@ -169,6 +188,7 @@ class Notes {
 	 * replaces the active tab's note instead, adding to its back/forward history.
 	 */
 	async open(path: string, heading: string | null = null, opts: { here?: boolean } = {}) {
+		if (this.remote) return this.remote.open(path, heading, opts.here ?? false);
 		const active = this.active;
 		if (path === this.current) {
 			this.scrollTo = heading;
@@ -371,6 +391,10 @@ class Notes {
 	/** Create a note (fails if it exists) and open it in edit mode. */
 	async create(path: string): Promise<boolean> {
 		if (this.index.has(path)) return false;
+		if (this.remote) {
+			this.remote.create(path);
+			return true;
+		}
 		const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
 		await api.write(path, `# ${title}\n\n`);
 		await this.refresh();

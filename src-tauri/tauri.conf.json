@@ -30,6 +30,11 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Laura Alonso",
+    "copyright": "© 2026 Laura Alonso",
+    "category": "Productivity",
+    "shortDescription": "A memory palace made of Markdown: read, write and link your notes, synced with Git",
+    "longDescription": "simonides-md is a local viewer and editor for Markdown notes that link to each other like Wikipedia articles and sync with a GitHub repository.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

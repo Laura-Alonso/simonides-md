@@ -2,8 +2,10 @@
 name = "simonides-md"
 version = "0.1.0"
 description = "A memory palace made of Markdown: read, write and link your notes, synced with Git"
-authors = ["you"]
+authors = ["Laura Alonso"]
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/Laura-Alonso/simonides-md"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

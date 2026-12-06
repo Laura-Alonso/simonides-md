@@ -1,13 +1,10 @@
-# <span style="color: darkgoldenrod;">simonides-md</span>
-
+# simonides-md
 
 **A memory palace made of Markdown.** Read, write and link your notes like Wikipedia articles, synced with your own GitHub repository.
 
 > Simonides of Ceos (5th century BC) invented the memory palace: keeping each memory in a place. Here every note is a room and every link a door.
 
 Lightweight, local, for macOS and Windows. Your notes are plain `.md` files on your computer; there is no server and no extra account.
-
-<!-- Replace <your-username> with your GitHub username throughout this file. -->
 
 ### [⬇️ Download the latest version](https://github.com/Laura-Alonso/simonides-md/releases/latest)
 

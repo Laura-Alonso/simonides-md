@@ -5,13 +5,16 @@
 	import { tick, untrack } from 'svelte';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import { notes, tabPath } from '$lib/notes.svelte';
-	import { prepare, searchNotes, type Doc, type Part, type Result } from '$lib/search';
+	import { countMatches, inFolder, prepare, searchNotes, type Doc, type Part, type Result } from '$lib/search';
+	import { settings, update } from '$lib/settings.svelte';
 	import { t, errorText } from '$lib/i18n.svelte';
 	import { toast } from 'svelte-sonner';
 	import Search from '@lucide/svelte/icons/search';
 	import FileText from '@lucide/svelte/icons/file-text';
 	import CornerDownLeft from '@lucide/svelte/icons/corner-down-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Folder from '@lucide/svelte/icons/folder';
+	import Library from '@lucide/svelte/icons/library';
 	import { filterCommands, type Command } from '$lib/commands';
 
 	let {
@@ -66,7 +69,27 @@
 		});
 	});
 
-	const results = $derived(searchNotes(docs, query, { limit: 40 }));
+	// Where to search: the whole vault, or the folder of the note being read
+	// (with its subfolders), cut to `settings.searchDepth` levels. The depth is
+	// remembered, so "my top-level topic" follows whichever note is open.
+	const base = $derived(notes.current ?? notes.recent[0] ?? null);
+	/** Folders of the current note, outermost first ("ia", "ia/llm"). */
+	const levels = $derived.by(() => {
+		const parts = base?.split('/').slice(0, -1) ?? [];
+		return parts.map((name, i) => ({ name, path: parts.slice(0, i + 1).join('/') }));
+	});
+	const depth = $derived(Math.min(settings.searchDepth, levels.length));
+	const scope = $derived(depth ? levels[depth - 1].path : '');
+
+	function setDepth(d: number) {
+		update({ searchDepth: Math.max(0, Math.min(d, levels.length)) });
+	}
+
+	const results = $derived(searchNotes(docs, query, { limit: 40, folder: scope }));
+	/** Matches outside the chosen folder, to say they exist. */
+	const elsewhere = $derived(
+		scope && query.trim() ? countMatches(docs.filter((d) => !inFolder(d.path, scope)), query) : 0
+	);
 
 	/** With no query: the notes open in tabs, then the ones opened recently. */
 	const recent = $derived.by(() => {
@@ -83,7 +106,8 @@
 				score: 0,
 				titleParts: [{ text: title, hit: false }],
 				snippets: [],
-				hits: 0
+				hits: 0,
+				phraseHits: 0
 			});
 		};
 		notes.tabs.forEach((tab) => add(tabPath(tab)));
@@ -132,6 +156,10 @@
 		} else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
 			e.preventDefault();
 			move(-1);
+		} else if (e.key === 'Tab' && !commandMode && levels.length) {
+			// Tab narrows to the next folder down, ⇧Tab widens towards every note.
+			e.preventDefault();
+			setDepth(depth + (e.shiftKey ? -1 : 1));
 		} else if (e.key === 'Enter') {
 			e.preventDefault();
 			pick(selected, e.metaKey || e.ctrlKey);
@@ -172,6 +200,34 @@
 				>esc</kbd
 			>
 		</div>
+
+		{#if !commandMode && levels.length}
+			{#snippet level(d: number, label: string, title: string)}
+				<button
+					type="button"
+					{title}
+					class="flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 transition-colors {d === depth
+						? 'bg-primary text-primary-foreground'
+						: 'hover:bg-accent hover:text-foreground'}"
+					onclick={() => {
+						setDepth(d);
+						input?.focus();
+					}}
+				>
+					{#if d === 0}<Library class="size-3.5 shrink-0" />{:else}<Folder class="size-3.5 shrink-0" />{/if}
+					<span class="truncate">{label}</span>
+				</button>
+			{/snippet}
+			<div class="flex items-center gap-1 border-b px-4 py-1.5 text-xs text-muted-foreground">
+				<span class="mr-1 shrink-0">{t('search.scope')}</span>
+				{@render level(0, t('search.scopeAll'), t('search.scopeAllTitle'))}
+				{#each levels as l, i (l.path)}
+					<ChevronRight class="size-3 shrink-0 opacity-50" />
+					{@render level(i + 1, l.name, t('search.scopeFolderTitle', { folder: l.path }))}
+				{/each}
+				<span class="ml-auto shrink-0 pl-2"><kbd class="font-mono">⇥</kbd> {t('search.scopeKeys')}</span>
+			</div>
+		{/if}
 
 		<div bind:this={list} class="min-h-0 flex-1 overflow-y-auto p-2" role="listbox">
 			{#if commandMode}
@@ -231,6 +287,12 @@
 							<span class="truncate text-xs text-muted-foreground">{r.folder}</span>
 						{/if}
 						<span class="ml-auto flex shrink-0 items-center gap-2">
+							{#if r.phraseHits}
+								<span
+									class="rounded-full bg-tertiary/20 px-2 text-[11px] leading-5 text-foreground/80 tabular-nums"
+									title={t('search.phraseTitle')}>{t('search.phrase', { n: String(r.phraseHits) })}</span
+								>
+							{/if}
 							{#if r.hits}
 								<span
 									class="rounded-full bg-muted px-2 text-[11px] leading-5 text-muted-foreground tabular-nums"
@@ -253,6 +315,10 @@
 				</button>
 			{:else}
 				<div class="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-muted-foreground">
+					{#if !loading && query.trim() && scope}
+						<Search class="size-8 opacity-30" />
+						{t('search.emptyIn', { q: query.trim(), folder: scope })}
+					{:else}
 					{#if loading}
 						{t('search.loading')}
 					{:else if query.trim()}
@@ -261,8 +327,21 @@
 					{:else}
 						{t('search.hint')}
 					{/if}
+					{/if}
 				</div>
 			{/each}
+			{#if elsewhere > 0}
+				<button
+					type="button"
+					class="mt-1 w-full rounded-md px-3 py-2 text-left text-xs text-link hover:bg-accent/50"
+					onclick={() => {
+						setDepth(0);
+						input?.focus();
+					}}
+				>
+					{t('search.elsewhere', { n: String(elsewhere) })}
+				</button>
+			{/if}
 			{/if}
 		</div>
 

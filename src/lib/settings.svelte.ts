@@ -23,11 +23,13 @@ interface Settings {
 	helpOpen: boolean;
 	/** The operating system's spell checker underlines words in the editor. */
 	spellcheck: boolean;
+	/** ⌘K searches the current note's folder this many levels deep (0 = every note). */
+	searchDepth: number;
 	/** Whole-interface zoom (webview zoom factor), changed with ⌘/Ctrl + − / = / 0. */
 	zoom: number;
 }
 
-const defaults: Settings = { autoSync: false, autoSyncMinutes: 5, graphShowMissing: true, graphLocal: false, graphDepth: 1, tocCollapsed: false, fullWidth: false, helpOpen: false, spellcheck: false, zoom: DEFAULT_ZOOM };
+const defaults: Settings = { autoSync: false, autoSyncMinutes: 5, graphShowMissing: true, graphLocal: false, graphDepth: 1, tocCollapsed: false, fullWidth: false, helpOpen: false, spellcheck: false, searchDepth: 0, zoom: DEFAULT_ZOOM };
 
 function load(): Settings {
 	try {

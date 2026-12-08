@@ -21,6 +21,8 @@ export const HELP: HelpSection[] = [
 		title: 'help.navigate',
 		items: [
 			{ text: 'help.search', keys: ['Mod+K', 'Mod+P'] },
+			{ text: 'help.searchPhrase' },
+			{ text: 'help.searchScope', keys: ['Tab', 'Shift+Tab'] },
 			{ text: 'help.commands', keys: ['Shift+Mod+P'] },
 			{ text: 'help.linkClick' },
 			{ text: 'help.linkHere', keys: ['Mod+Click'] },

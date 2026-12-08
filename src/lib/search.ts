@@ -71,7 +71,11 @@ function plain(line: string): string {
 		.replace(/^\s{0,3}(#{1,6}\s+|>\s*(\[![\w-]+\][+-]?\s*)?|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/, '')
 		.replace(/!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (_, target, label) => label ?? target)
 		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-		.replace(/(\*\*|__|~~|`)/g, '')
+		.replace(/<\/?[a-z][^>]*>/gi, '') // <u>, <mark>, <br>…
+		.replace(/(\*\*|__|~~|==|`)/g, '')
+		// Single * or _ emphasis, but not the _ inside snake_case.
+		.replace(/(^|[^\p{L}\p{N}])[*_]+(?=[\p{L}\p{N}])/gu, '$1')
+		.replace(/([\p{L}\p{N}])[*_]+(?=[^\p{L}\p{N}]|$)/gu, '$1')
 		.trim();
 }
 
@@ -92,6 +96,8 @@ export interface Result {
 	snippets: Snippet[];
 	/** Total number of hits in the body. */
 	hits: number;
+	/** Times the whole query appears as a phrase (only for queries of two or more terms). */
+	phraseHits: number;
 }
 
 const SNIPPET_CHARS = 140;
@@ -116,31 +122,62 @@ export interface Doc {
 	fText: string;
 	fPath: string;
 	fTitle: string;
+	/** The text as it reads, without Markdown syntax, folded (to find phrases across `**`, links…). */
+	fPlain: string;
 }
 
 export function prepare(path: string, text: string): Doc {
 	const title = titleOf(path);
 	const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-	return { path, title, folder, text, fText: fold(text), fPath: fold(path), fTitle: fold(title) };
+	const fPlain = fold(text.split('\n').map(plain).join('\n'));
+	return { path, title, folder, text, fText: fold(text), fPath: fold(path), fTitle: fold(title), fPlain };
 }
+
+/** Is `path` inside `folder` (at any depth)? `''` is the whole vault. */
+export function inFolder(path: string, folder: string): boolean {
+	return !folder || path.startsWith(folder + '/');
+}
+
+/** Does the note contain every term (in its path or text)? */
+const matches = (doc: Doc, ts: string[]) => ts.every((t) => doc.fPath.includes(t) || doc.fText.includes(t));
+
+/** How many notes match `query`, without building results. */
+export function countMatches(docs: Iterable<Doc>, query: string): number {
+	const ts = terms(query);
+	if (!ts.length) return 0;
+	let n = 0;
+	for (const doc of docs) if (matches(doc, ts)) n++;
+	return n;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Search notes for a query. A note matches when every term appears in its
- * path or its text. Name matches rank first, then notes with more hits.
+ * path or its text. With two or more terms, notes where they appear together
+ * as a phrase ("ventana de contexto") rank above notes with the loose words.
+ * Then name matches, then notes with more hits.
  */
 export function searchNotes(
 	docs: Iterable<Doc>,
 	query: string,
-	opts: { limit?: number; snippets?: number } = {}
+	opts: { limit?: number; snippets?: number; folder?: string } = {}
 ): Result[] {
 	const ts = terms(query);
 	if (!ts.length) return [];
-	const { limit = 50, snippets: maxSnippets = 3 } = opts;
+	const { limit = 50, snippets: maxSnippets = 3, folder: scope = '' } = opts;
 	const results: Result[] = [];
+	// The whole query as one phrase; any run of whitespace (even a line break) between words.
+	const phrase = ts.length > 1 ? ts.join(' ') : null;
+	const phraseSrc = ts.map(escapeRe).join('\\s+');
+	const phraseRe = phrase ? new RegExp(phraseSrc, 'g') : null;
+	const phraseInLine = phrase ? new RegExp(phraseSrc) : null;
+	// Highlight the phrase as one piece, then any loose word.
+	const marks = phrase ? [phrase, ...ts] : ts;
 
 	for (const doc of docs) {
-		const { path, title, folder, text, fText, fPath, fTitle } = doc;
-		if (!ts.every((t) => fPath.includes(t) || fText.includes(t))) continue;
+		const { path, title, folder, text, fText, fPath, fTitle, fPlain } = doc;
+		if (!inFolder(path, scope) || !matches(doc, ts)) continue;
 
 		let score = 0;
 		for (const t of ts) {
@@ -150,30 +187,45 @@ export function searchNotes(
 			else if (fPath.includes(t)) score += 15;
 		}
 
-		const snippets: Snippet[] = [];
+		let phraseHits = 0;
+		if (phraseRe) {
+			// In the text as it reads: "**Ventana** de [[Contexto]]" holds the phrase.
+			phraseHits = fPlain.match(phraseRe)?.length ?? 0;
+			if (fTitle.includes(phrase!)) score += 150;
+			// Above any number of loose hits (those add at most 40 + headings).
+			if (phraseHits) score += 80 + Math.min(phraseHits, 10) * 6;
+		}
+
+		const phraseLines: Snippet[] = [];
+		const looseLines: Snippet[] = [];
 		let hits = 0;
 		let heading: string | null = null;
 		const lines = text.split('\n');
 		const fLines = fText.split('\n');
+		const pLines = fPlain.split('\n');
 		let inFence = false;
 		for (let i = 0; i < lines.length; i++) {
 			const raw = lines[i];
 			if (/^\s*(```|~~~)/.test(raw)) inFence = !inFence;
 			const h = !inFence && /^\s{0,3}#{1,6}\s/.test(raw);
 			const n = rangesIn(fLines[i], ts).length;
+			const whole = phraseInLine?.test(pLines[i]) ?? false;
 			if (h) {
 				heading = plain(raw);
-				if (n) score += 8; // a heading about it is a strong signal
+				if (n) score += whole ? 20 : 8; // a heading about it is a strong signal
 			}
 			if (!n) continue;
 			hits += n;
-			if (snippets.length < maxSnippets) {
+			// Lines holding the whole phrase are shown first.
+			const into = whole ? phraseLines : looseLines;
+			if (into.length < maxSnippets) {
 				const line = plain(raw);
-				if (line) snippets.push({ line: i + 1, heading: h ? null : heading, parts: highlight(around(line, ts), ts) });
+				if (line) into.push({ line: i + 1, heading: h ? null : heading, parts: highlight(around(line, marks), marks) });
 			}
 		}
 		score += Math.min(hits, 20) * 2;
-		results.push({ path, title, folder, score, titleParts: highlight(title, ts, fTitle), snippets, hits });
+		const snippets = [...phraseLines, ...looseLines].slice(0, maxSnippets);
+		results.push({ path, title, folder, score, titleParts: highlight(title, marks, fTitle), snippets, hits, phraseHits });
 	}
 
 	results.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));

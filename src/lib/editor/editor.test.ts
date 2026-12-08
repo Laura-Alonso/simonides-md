@@ -4,6 +4,7 @@ import { CompletionContext } from '@codemirror/autocomplete';
 import { toggleWrap, linkOnPaste } from './format';
 import { matchNotes, linkTarget, wikiCompletions } from './wikilinks';
 import { attachmentName, cleanName } from './attachments';
+import { insertBlock } from './diagrams';
 import { LinkIndex } from '$lib/markdown/links';
 
 function stateWith(doc: string, from: number, to = from) {
@@ -124,5 +125,31 @@ describe('attachments', () => {
 		const date = new Date(2026, 11, 3, 9, 5, 7);
 		expect(attachmentName(new File([], 'image.png', { type: 'image/png' }), date)).toBe('image-20261203-090507.png');
 		expect(attachmentName(new File([], 'Diagrama final.jpeg', { type: 'image/jpeg' }), date)).toBe('Diagrama-final.jpg');
+	});
+});
+
+describe('insertBlock', () => {
+	const block = '```mermaid\npie\n```';
+	const ins = (doc: string, at: number, pos?: number) => {
+		const s = stateWith(doc, at);
+		return s.update(insertBlock(s, block, pos)).state;
+	};
+
+	it('fills an empty note and puts the cursor inside the fence', () => {
+		const s = ins('', 0);
+		expect(s.doc.toString()).toBe(block + '\n');
+		expect(s.doc.lineAt(s.selection.main.head).text).toBe('pie');
+	});
+
+	it('splits a line with blank lines around the block', () => {
+		expect(ins('ab', 1).doc.toString()).toBe('a\n\n' + block + '\n\nb');
+	});
+
+	it('reuses existing blank lines', () => {
+		expect(ins('a\n\nb', 2).doc.toString()).toBe('a\n\n' + block + '\n\nb');
+	});
+
+	it('appends at the end of the note', () => {
+		expect(ins('text\n', 0, 5).doc.toString()).toBe('text\n\n' + block + '\n');
 	});
 });

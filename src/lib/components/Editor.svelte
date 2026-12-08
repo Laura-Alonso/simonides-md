@@ -13,6 +13,7 @@
 	import { wikiCompletions } from '$lib/editor/wikilinks';
 	import { formatKeymap, linkOnPaste } from '$lib/editor/format';
 	import { isImage, saveAttachment } from '$lib/editor/attachments';
+	import { insertBlock } from '$lib/editor/diagrams';
 	import { renderMarkdown } from '$lib/markdown/render';
 	import { notes } from '$lib/notes.svelte';
 	import { errorText, t } from '$lib/i18n.svelte';
@@ -220,6 +221,15 @@
 		syncing = true;
 		view.scrollDOM.scrollTop = top;
 		requestAnimationFrame(() => (syncing = false));
+	}
+
+	/** Insert `block` as its own paragraph at the cursor (or at the end of the note). */
+	export function insert(block: string, atEnd = false) {
+		if (!view) return;
+		view.dispatch(insertBlock(view.state, block, atEnd ? view.state.doc.length : undefined), {
+			userEvent: 'input'
+		});
+		view.focus();
 	}
 
 	onMount(() => {

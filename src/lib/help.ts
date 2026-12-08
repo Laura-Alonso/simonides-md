@@ -81,6 +81,7 @@ export const HELP: HelpSection[] = [
 			{ text: 'help.sCallout', code: '> [!NOTE]' },
 			{ text: 'help.sTask', code: '- [ ] task' },
 			{ text: 'help.sMermaid', code: '```mermaid' },
+			{ text: 'help.diagramTemplates', keys: ['Shift+Mod+P'] },
 			{ text: 'help.sFrontmatter', code: '---\ntags: [a, b]\n---' },
 			{ text: 'help.sFootnote', code: 'text[^1]' }
 		]

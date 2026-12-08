@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderMarkdown } from './render';
 import { LinkIndex } from './links';
+import { DIAGRAMS, diagramTemplate } from '$lib/editor/diagrams';
 
 const index = new LinkIndex(['README.md', 'topics/Alpha.md', 'topics/deep/Beta.md', 'other/Alpha.md']);
 const env = (path = 'README.md') => ({ path, index, assetUrl: (p: string) => `asset://localhost/vault/${p}` });
@@ -164,5 +165,15 @@ describe('emoji headings', () => {
 		expect(sameSlug('-skills', 'skills')).toBe(true);
 		expect(sameSlug('21--title', '21-title')).toBe(true);
 		expect(sameSlug('skills', 'skill')).toBe(false);
+	});
+});
+
+describe('diagram templates', () => {
+	it('render as Mermaid diagrams in both languages', () => {
+		for (const lang of ['en', 'es'] as const)
+			for (const kind of DIAGRAMS) {
+				const out = html(diagramTemplate(kind, lang));
+				expect(out, `${lang} ${kind}`).toContain('<pre class="mermaid">');
+			}
 	});
 });

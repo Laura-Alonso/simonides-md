@@ -47,6 +47,7 @@
 	import { previewScrollToLine, previewTopLine } from '$lib/scrollsync';
 	import { linkTarget } from '$lib/editor/wikilinks';
 	import type { Command } from '$lib/commands';
+	import { DIAGRAMS, diagramTemplate, type DiagramKind } from '$lib/editor/diagrams';
 
 	let {
 		vault,
@@ -174,8 +175,22 @@
 		{ id: 'language', label: t('cmd.language'), run: toggleLocale },
 		{ id: 'reader-window', label: t('cmd.readerWindow'), run: openReader },
 		{ id: 'spellcheck', label: t('cmd.spellcheck'), run: () => update({ spellcheck: !settings.spellcheck }) },
-		{ id: 'full-width', label: t('cmd.fullWidth'), run: () => update({ fullWidth: !settings.fullWidth }) }
+		{ id: 'full-width', label: t('cmd.fullWidth'), run: () => update({ fullWidth: !settings.fullWidth }) },
+		...DIAGRAMS.map((kind) => ({
+			id: `diagram-${kind}`,
+			label: t('cmd.diagram', { kind: t(`diagram.${kind}`) }),
+			when: !!notes.current,
+			run: () => insertDiagram(kind)
+		}))
 	]);
+
+	/** Insert a Mermaid example at the cursor (in read mode: open the editor, add it at the end). */
+	async function insertDiagram(kind: DiagramKind) {
+		const wasEditing = notes.editing;
+		notes.editing = true;
+		await tick();
+		editor?.insert(diagramTemplate(kind, i18n.locale), !wasEditing);
+	}
 	let findOpen = $state(false);
 	let findQuery = $state('');
 	let findBar = $state<FindBar>();

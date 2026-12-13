@@ -1,6 +1,6 @@
 {
   "name": "simonides-md",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A memory palace made of Markdown: read, write and link your notes, synced with Git",
   "type": "module",
   "scripts": {

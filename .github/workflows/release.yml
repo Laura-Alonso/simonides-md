@@ -3,8 +3,9 @@
 #
 # Runs when you push a tag starting with "v" (for example v0.2.0),
 # or by hand from the Actions tab on GitHub ("Run workflow").
-# Builds the app for macOS (Apple silicon) and Windows, and creates a DRAFT
-# Release with the installers. You review the draft and click "Publish".
+# First creates a DRAFT Release, then builds the app for macOS (Apple silicon)
+# and Windows and uploads the installers to it. You review the draft and click
+# "Publish".
 # ─────────────────────────────────────────────────────────────────────────────
 
 name: Release
@@ -20,8 +21,67 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  # Creates the draft Release once, before the builds. If each build created it
+  # (tauri-action's default), two builds finishing at the same moment would each
+  # create their own draft.
+  create-release:
+    name: Create the draft Release
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.release_id }}
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      # Check that the tag (v0.2.0) matches the version in package.json (0.2.0),
+      # so a release can't go out with the wrong number by mistake.
+      - name: Check that the version matches the tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          PACKAGE_VERSION="v$(node -p "require('./package.json').version")"
+          if [ "$PACKAGE_VERSION" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::The tag is ${GITHUB_REF_NAME} but package.json says ${PACKAGE_VERSION}."
+            exit 1
+          fi
+
+      # Reuses the draft if this tag already has one (for example when re-running).
+      - name: Create the draft Release
+        id: create
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="v$VERSION"
+          ID="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" | head -n 1)"
+          if [ -z "$ID" ]; then
+            cat > body.md <<END
+          ## Downloads
+
+          | System | File |
+          |--------|------|
+          | Mac with Apple silicon (M1, M2, M3, M4…) | \`simonides-md_${VERSION}_aarch64.dmg\` |
+          | Windows 10/11 | \`simonides-md_${VERSION}_x64-setup.exe\` |
+
+          Macs with an Intel processor are not supported.
+
+          The first time you open the app, your system will warn you that it isn't verified. That's expected: simonides-md doesn't have a paid code-signing certificate. Step-by-step instructions: https://github.com/$GITHUB_REPOSITORY#installation
+
+          ## What's changed
+
+          (Write this version's changes here before publishing. See CHANGELOG.md.)
+          END
+            ID="$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST \
+              -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+              -f name="simonides-md $TAG" -F body=@body.md \
+              -F draft=true -F prerelease=false --jq .id)"
+          fi
+          echo "release_id=$ID" >> "$GITHUB_OUTPUT"
+
+  build:
     name: Build (${{ matrix.name }})
+    needs: create-release
     strategy:
       # If one system fails, keep building the others (so you see every error at once).
       fail-fast: false
@@ -41,49 +101,37 @@ jobs:
       - name: Check out the code
         uses: actions/checkout@v7
 
-      # 2. Check that the tag (v0.2.0) matches the version in package.json (0.2.0),
-      #    so a release can't go out with the wrong number by mistake.
-      - name: Check that the version matches the tag
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        run: |
-          PACKAGE_VERSION="v$(node -p "require('./package.json').version")"
-          if [ "$PACKAGE_VERSION" != "${GITHUB_REF_NAME}" ]; then
-            echo "::error::The tag is ${GITHUB_REF_NAME} but package.json says ${PACKAGE_VERSION}."
-            exit 1
-          fi
-
-      # 3. Install pnpm (the same major version as on the development Mac).
+      # 2. Install pnpm (the same major version as on the development Mac).
       - name: Install pnpm
         uses: pnpm/action-setup@v6
         with:
           version: 12
 
-      # 4. Install Node.js and reuse the package cache between runs.
+      # 3. Install Node.js and reuse the package cache between runs.
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
 
-      # 5. Install Rust. On macOS, add the Apple silicon target.
+      # 4. Install Rust. On macOS, add the Apple silicon target.
       #    (Intel Macs are not built: Apple stopped selling them in 2023.)
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
 
-      # 6. Cache the compiled Rust code so the next build is faster.
+      # 5. Cache the compiled Rust code so the next build is faster.
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
 
-      # 7. Install the JavaScript dependencies exactly as pnpm-lock.yaml lists them.
+      # 6. Install the JavaScript dependencies exactly as pnpm-lock.yaml lists them.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # 8. Build, bundle and upload to the Release (Tauri's official action does it all).
+      # 7. Build, bundle and upload to the draft Release (Tauri's official action does it all).
       - name: Build and upload
         uses: tauri-apps/tauri-action@v1
         env:
@@ -104,24 +152,35 @@ jobs:
           # APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           # KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         with:
-          # __VERSION__ is replaced with the app version (e.g. 0.2.0).
-          tagName: v__VERSION__
-          releaseName: "simonides-md v__VERSION__"
-          releaseBody: |
-            ## Downloads
-
-            | System | File |
-            |--------|------|
-            | Mac with Apple silicon (M1, M2, M3, M4…) | `simonides-md___VERSION___aarch64.dmg` |
-            | Windows 10/11 | `simonides-md___VERSION___x64-setup.exe` |
-
-            Macs with an Intel processor are not supported.
-
-            The first time you open the app, your system will warn you that it isn't verified. That's expected: simonides-md doesn't have a paid code-signing certificate. Step-by-step instructions: https://github.com/${{ github.repository }}#installation
-
-            ## What's changed
-
-            (Write this version's changes here before publishing.)
-          releaseDraft: true
-          prerelease: false
+          releaseId: ${{ needs.create-release.outputs.release_id }}
           args: ${{ matrix.args }}
+
+  # Each build adds its system to latest.json, the file installed apps read to
+  # find updates. Two builds writing it at the same moment could drop one
+  # system, so check that both are there. If one is missing, re-run the failed
+  # jobs: the build adds itself again.
+  check-updater-json:
+    name: Check latest.json
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that latest.json lists every system
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          ASSET="$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            --jq '.assets[] | select(.name == "latest.json") | .id')"
+          if [ -z "$ASSET" ]; then
+            echo "::error::The draft Release has no latest.json."
+            exit 1
+          fi
+          gh api -H "Accept: application/octet-stream" \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET" > latest.json
+          for PLATFORM in darwin-aarch64 windows-x86_64; do
+            if ! jq -e --arg p "$PLATFORM" '.platforms[$p]' latest.json > /dev/null; then
+              echo "::error::latest.json has no $PLATFORM. Re-run the failed jobs."
+              exit 1
+            fi
+          done
+          jq '.platforms | keys' latest.json

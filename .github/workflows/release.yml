@@ -45,7 +45,7 @@ jobs:
     steps:
       # 1. Descargar el código del repositorio.
       - name: Descargar el código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # 2. Comprobar que la etiqueta (v0.2.0) coincide con la versión de package.json (0.2.0).
       #    Evita publicar por error una versión con el número equivocado.

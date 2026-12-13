@@ -1,68 +1,66 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# Workflow de COMPROBACIONES (integración continua) de simonides-md
+# simonides-md CHECKS workflow (continuous integration)
 #
-# Copia este archivo a:  .github/workflows/ci.yml
-# Explicación: guía de publicación, documento 05
-#
-# Se ejecuta en cada push a main y en cada pull request.
-# Comprueba tipos (pnpm check), tests del frontend (pnpm test)
-# y tests de Rust (cargo test). No publica nada.
+# Runs on every push to main and on every pull request.
+# Checks types (pnpm check), frontend tests (pnpm test)
+# and Rust tests (cargo test). It publishes nothing.
 # ─────────────────────────────────────────────────────────────────────────────
 
-name: Comprobaciones
+name: Checks
 
 on:
   push:
     branches: [main]
   pull_request:
 
-# Si subes dos cambios seguidos a la misma rama, cancela la comprobación anterior.
+# If two pushes to the same branch come in a row, cancel the earlier run.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  comprobar:
-    name: Tipos y tests
-    # macOS porque es donde desarrollas y evita instalar librerías de Linux para Tauri.
+  check:
+    name: Types and tests
+    # macOS because that's where the app is developed, and it avoids installing
+    # Tauri's Linux libraries.
     runs-on: macos-latest
 
     steps:
-      - name: Descargar el código
+      - name: Check out the code
         uses: actions/checkout@v7
 
-      - name: Instalar pnpm
+      - name: Install pnpm
         uses: pnpm/action-setup@v6
         with:
           version: 12
 
-      - name: Instalar Node.js
+      - name: Install Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
 
-      - name: Instalar Rust
+      - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Caché de Rust
+      - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
 
-      - name: Instalar dependencias
+      - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Comprobar tipos (svelte-check)
+      - name: Check types (svelte-check)
         run: pnpm check
 
-      - name: Tests del frontend (Vitest)
+      - name: Frontend tests (Vitest)
         run: pnpm test
 
-      # Rust necesita que exista la carpeta build/ (tauri la incrusta al compilar).
-      - name: Compilar el frontend
+      # Rust needs the build/ folder to exist (Tauri embeds it when compiling).
+      - name: Build the frontend
         run: pnpm build
 
-      - name: Tests de Rust
+      - name: Rust tests
         working-directory: src-tauri
         run: cargo test

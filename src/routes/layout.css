@@ -12,7 +12,7 @@
 @custom-variant dark (&:is(.dark *));
 @plugin '@tailwindcss/typography';
 
-/* Theme "Gris y azul petróleo". Light is the default, `.dark` overrides. */
+/* Theme "Grey and petrol blue". Light is the default, `.dark` overrides. */
 :root {
 	--background: #f3f5f6;
 	--foreground: #343c44;

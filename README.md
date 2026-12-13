@@ -1,7 +1,5 @@
 # simonides-md
 
-**English** · [Español](README.es.md)
-
 **A memory palace made of Markdown.** Read, write and link your notes like Wikipedia articles, synced with your own GitHub repository.
 
 > Simonides of Ceos (5th century BC) invented the memory palace: keeping each memory in a place. Here every note is a room and every link a door.

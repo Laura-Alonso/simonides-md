@@ -67,7 +67,7 @@ jobs:
 
       # 4. Instalar Node.js y reutilizar la caché de paquetes entre ejecuciones.
       - name: Instalar Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm

@@ -264,9 +264,13 @@ mod tests {
     use super::*;
 
     fn temp_vault() -> PathBuf {
+        // Tests run in parallel and the macOS clock only ticks in microseconds,
+        // so a counter keeps two tests from sharing a folder.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "simonides-rename-{}-{}",
+            "simonides-rename-{}-{}-{}",
             std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(dir.join("folder")).unwrap();

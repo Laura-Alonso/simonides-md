@@ -14,7 +14,9 @@ use crate::vault;
 fn resolve(root: &Path, rel: &str) -> Result<PathBuf> {
     let rel_path = Path::new(rel);
     let ok = !rel.is_empty()
-        && rel_path.components().all(|c| matches!(c, Component::Normal(_)));
+        && rel_path
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)));
     if !ok {
         return Err(Error::Other(format!("Invalid note path: {rel}")));
     }
@@ -39,7 +41,10 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()> {
             walk(root, &path, out)?;
         } else if ft.is_file() && name.to_ascii_lowercase().ends_with(".md") {
             if let Ok(rel) = path.strip_prefix(root) {
-                let parts: Vec<_> = rel.components().filter_map(|c| c.as_os_str().to_str()).collect();
+                let parts: Vec<_> = rel
+                    .components()
+                    .filter_map(|c| c.as_os_str().to_str())
+                    .collect();
                 out.push(parts.join("/"));
             }
         }
@@ -74,7 +79,11 @@ pub fn notes_read_all(app: AppHandle) -> Result<Vec<(String, String)>> {
     walk(&root, &root, &mut paths)?;
     Ok(paths
         .into_iter()
-        .filter_map(|p| std::fs::read_to_string(root.join(&p)).ok().map(|text| (p, text)))
+        .filter_map(|p| {
+            std::fs::read_to_string(root.join(&p))
+                .ok()
+                .map(|text| (p, text))
+        })
         .collect())
 }
 
@@ -147,7 +156,10 @@ fn walk_empty_dirs(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<boo
     }
     if empty && dir != root {
         if let Ok(rel) = dir.strip_prefix(root) {
-            let parts: Vec<_> = rel.components().filter_map(|c| c.as_os_str().to_str()).collect();
+            let parts: Vec<_> = rel
+                .components()
+                .filter_map(|c| c.as_os_str().to_str())
+                .collect();
             out.push(parts.join("/"));
         }
     }
@@ -271,7 +283,10 @@ mod tests {
             "simonides-rename-{}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         std::fs::create_dir_all(dir.join("folder")).unwrap();
         std::fs::write(dir.join("folder/a.md"), "a").unwrap();
@@ -283,7 +298,10 @@ mod tests {
     fn rename_note_and_folder() {
         let root = temp_vault();
         rename_in(&root, "folder/a.md", "folder/c.md").unwrap();
-        assert_eq!(std::fs::read_to_string(root.join("folder/c.md")).unwrap(), "a");
+        assert_eq!(
+            std::fs::read_to_string(root.join("folder/c.md")).unwrap(),
+            "a"
+        );
         rename_in(&root, "folder", "renamed").unwrap();
         assert!(root.join("renamed/c.md").is_file());
         assert!(!root.join("folder").exists());
@@ -293,7 +311,10 @@ mod tests {
     #[test]
     fn rename_refuses_bad_targets() {
         let root = temp_vault();
-        assert!(matches!(rename_in(&root, "folder/a.md", "b.md"), Err(Error::PathExists(_))));
+        assert!(matches!(
+            rename_in(&root, "folder/a.md", "b.md"),
+            Err(Error::PathExists(_))
+        ));
         assert!(rename_in(&root, "b.md", "b.txt").is_err());
         assert!(rename_in(&root, "b.md", "../b.md").is_err());
         assert!(rename_in(&root, "missing.md", "x.md").is_err());
@@ -328,7 +349,10 @@ mod tests {
     fn mkdir_delete_and_empty_dirs() {
         let root = temp_vault();
         mkdir_in(&root, "new/inner").unwrap();
-        assert!(matches!(mkdir_in(&root, "folder"), Err(Error::PathExists(_))));
+        assert!(matches!(
+            mkdir_in(&root, "folder"),
+            Err(Error::PathExists(_))
+        ));
         let mut empty = Vec::new();
         walk_empty_dirs(&root, &root, &mut empty).unwrap();
         empty.sort();
@@ -346,7 +370,10 @@ mod tests {
 
     #[test]
     fn percent_decoding() {
-        assert_eq!(percent_decode("a%2Fb%20c.png").as_deref(), Some("a/b c.png"));
+        assert_eq!(
+            percent_decode("a%2Fb%20c.png").as_deref(),
+            Some("a/b c.png")
+        );
         assert_eq!(percent_decode("%C3%B1.png").as_deref(), Some("ñ.png"));
         assert_eq!(percent_decode("%zz"), None);
     }

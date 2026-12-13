@@ -24,7 +24,10 @@ struct Config {
 }
 
 fn config_path(app: &AppHandle) -> Result<PathBuf> {
-    let dir = app.path().app_config_dir().map_err(|e| Error::Other(e.to_string()))?;
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| Error::Other(e.to_string()))?;
     Ok(dir.join("config.json"))
 }
 
@@ -72,7 +75,11 @@ pub fn git_callbacks(token: String) -> git2::RemoteCallbacks<'static> {
 fn points_at(repo: &git2::Repository, full_name: &str) -> bool {
     repo.find_remote("origin")
         .ok()
-        .and_then(|r| r.url().ok().map(|u| u.trim_end_matches(".git").to_ascii_lowercase()))
+        .and_then(|r| {
+            r.url()
+                .ok()
+                .map(|u| u.trim_end_matches(".git").to_ascii_lowercase())
+        })
         .is_some_and(|u| u.ends_with(&format!("github.com/{}", full_name.to_ascii_lowercase())))
 }
 
@@ -90,14 +97,18 @@ fn clone_or_reuse(url: &str, full_name: &str, dest: &Path, token: String) -> Res
     std::fs::create_dir_all(dest)?;
     let mut fetch = git2::FetchOptions::new();
     fetch.remote_callbacks(git_callbacks(token));
-    git2::build::RepoBuilder::new().fetch_options(fetch).clone(url, dest)?;
+    git2::build::RepoBuilder::new()
+        .fetch_options(fetch)
+        .clone(url, dest)?;
     Ok(())
 }
 
 /// The selected vault, if any and if its folder still exists.
 #[tauri::command]
 pub fn vault_get(app: AppHandle) -> Result<Option<Vault>> {
-    Ok(load_config(&app)?.vault.filter(|v| v.path.join(".git").exists()))
+    Ok(load_config(&app)?
+        .vault
+        .filter(|v| v.path.join(".git").exists()))
 }
 
 /// The selected vault, or an error when none is selected.
@@ -110,7 +121,10 @@ pub fn current(app: &AppHandle) -> Result<Vault> {
 pub async fn vault_select(app: AppHandle, full_name: String) -> Result<Vault> {
     let (owner, name) = parse_full_name(&full_name)?;
     let token = github::require_token()?;
-    let docs = app.path().document_dir().map_err(|e| Error::Other(e.to_string()))?;
+    let docs = app
+        .path()
+        .document_dir()
+        .map_err(|e| Error::Other(e.to_string()))?;
     let dest = docs.join("simonides-md").join(owner).join(name);
     let url = format!("https://github.com/{owner}/{name}.git");
 
@@ -119,7 +133,10 @@ pub async fn vault_select(app: AppHandle, full_name: String) -> Result<Vault> {
         .await
         .map_err(|e| Error::Other(e.to_string()))??;
 
-    let vault = Vault { full_name, path: dest };
+    let vault = Vault {
+        full_name,
+        path: dest,
+    };
     let mut config = load_config(&app)?;
     config.vault = Some(vault.clone());
     save_config(&app, &config)?;

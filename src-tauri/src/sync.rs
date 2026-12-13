@@ -11,8 +11,9 @@ use std::sync::Mutex;
 use std::path::Path;
 
 use git2::{
-    build::CheckoutBuilder, AutotagOption, ErrorCode, FetchOptions, Index, IndexAddOption, IndexEntry,
-    IndexTime, MergeFileInput, MergeFileOptions, Oid, PushOptions, Repository, Signature, StatusOptions,
+    AutotagOption, ErrorCode, FetchOptions, Index, IndexAddOption, IndexEntry, IndexTime,
+    MergeFileInput, MergeFileOptions, Oid, PushOptions, Repository, Signature, StatusOptions,
+    build::CheckoutBuilder,
 };
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -36,8 +37,14 @@ pub struct SyncStatus {
 #[derive(Serialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum SyncResult {
-    Synced { status: SyncStatus, pulled: bool, pushed: bool },
-    Conflict { files: Vec<String> },
+    Synced {
+        status: SyncStatus,
+        pulled: bool,
+        pushed: bool,
+    },
+    Conflict {
+        files: Vec<String>,
+    },
 }
 
 fn open(app: &AppHandle) -> Result<Repository> {
@@ -58,7 +65,9 @@ fn branch_name(repo: &Repository) -> Result<String> {
 
 fn changed_count(repo: &Repository) -> Result<usize> {
     let mut opts = StatusOptions::new();
-    opts.include_untracked(true).recurse_untracked_dirs(true).include_ignored(false);
+    opts.include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .include_ignored(false);
     Ok(repo.statuses(Some(&mut opts))?.len())
 }
 
@@ -67,7 +76,8 @@ fn local_oid(repo: &Repository, branch: &str) -> Option<Oid> {
 }
 
 fn remote_oid(repo: &Repository, branch: &str) -> Option<Oid> {
-    repo.refname_to_id(&format!("refs/remotes/origin/{branch}")).ok()
+    repo.refname_to_id(&format!("refs/remotes/origin/{branch}"))
+        .ok()
 }
 
 fn ahead_behind(repo: &Repository, branch: &str) -> Result<(usize, usize)> {
@@ -85,7 +95,11 @@ fn ahead_behind(repo: &Repository, branch: &str) -> Result<(usize, usize)> {
 fn status(repo: &Repository) -> Result<SyncStatus> {
     let branch = branch_name(repo)?;
     let (ahead, behind) = ahead_behind(repo, &branch)?;
-    Ok(SyncStatus { changed: changed_count(repo)?, ahead, behind })
+    Ok(SyncStatus {
+        changed: changed_count(repo)?,
+        ahead,
+        behind,
+    })
 }
 
 /// Stage every change (including deletions) and commit if anything changed.
@@ -110,7 +124,11 @@ fn fetch(repo: &Repository, branch: &str, token: &str) -> Result<()> {
     let mut opts = FetchOptions::new();
     opts.remote_callbacks(vault::git_callbacks(token.to_owned()));
     opts.download_tags(AutotagOption::None);
-    remote.fetch(&[format!("+refs/heads/{branch}:refs/remotes/origin/{branch}")], Some(&mut opts), None)?;
+    remote.fetch(
+        &[format!("+refs/heads/{branch}:refs/remotes/origin/{branch}")],
+        Some(&mut opts),
+        None,
+    )?;
     Ok(())
 }
 
@@ -123,7 +141,9 @@ enum Merge {
 /// Bring GitHub's commits into the local branch. The working tree is clean
 /// at this point (everything was just committed), so checkout is safe.
 fn merge_remote(repo: &Repository, branch: &str, sig: &Signature) -> Result<Merge> {
-    let Some(theirs_oid) = remote_oid(repo, branch) else { return Ok(Merge::Nothing) };
+    let Some(theirs_oid) = remote_oid(repo, branch) else {
+        return Ok(Merge::Nothing);
+    };
     let annotated = repo.find_annotated_commit(theirs_oid)?;
     let (analysis, _) = repo.merge_analysis(&[&annotated])?;
     let refname = format!("refs/heads/{branch}");
@@ -162,7 +182,14 @@ fn merge_remote(repo: &Repository, branch: &str, sig: &Signature) -> Result<Merg
     }
     let tree = repo.find_tree(index.write_tree_to(repo)?)?;
     repo.checkout_tree(tree.as_object(), Some(CheckoutBuilder::new().safe()))?;
-    repo.commit(Some("HEAD"), sig, sig, "Merge notes from GitHub", &tree, &[&ours, &theirs])?;
+    repo.commit(
+        Some("HEAD"),
+        sig,
+        sig,
+        "Merge notes from GitHub",
+        &tree,
+        &[&ours, &theirs],
+    )?;
     Ok(Merge::Updated)
 }
 
@@ -198,25 +225,40 @@ fn entry_bytes(repo: &Repository, entry: Option<&IndexEntry>) -> Result<Option<V
 }
 
 fn is_binary(bytes: &Option<Vec<u8>>) -> bool {
-    bytes.as_ref().is_some_and(|b| b.contains(&0) || std::str::from_utf8(b).is_err())
+    bytes
+        .as_ref()
+        .is_some_and(|b| b.contains(&0) || std::str::from_utf8(b).is_err())
 }
 
 /// HEAD merged in memory with GitHub's branch (as last fetched).
-fn merge_index<'r>(repo: &'r Repository, branch: &str) -> Result<Option<(git2::Commit<'r>, git2::Commit<'r>, Index)>> {
-    let Some(theirs_oid) = remote_oid(repo, branch) else { return Ok(None) };
+fn merge_index<'r>(
+    repo: &'r Repository,
+    branch: &str,
+) -> Result<Option<(git2::Commit<'r>, git2::Commit<'r>, Index)>> {
+    let Some(theirs_oid) = remote_oid(repo, branch) else {
+        return Ok(None);
+    };
     let ours = repo.head()?.peel_to_commit()?;
     let theirs = repo.find_commit(theirs_oid)?;
     let index = repo.merge_commits(&ours, &theirs, None)?;
     Ok(Some((ours, theirs, index)))
 }
 
-fn conflict_files(repo: &Repository, our_label: &str, their_label: &str) -> Result<Vec<ConflictFile>> {
+fn conflict_files(
+    repo: &Repository,
+    our_label: &str,
+    their_label: &str,
+) -> Result<Vec<ConflictFile>> {
     let branch = branch_name(repo)?;
-    let Some((_, _, index)) = merge_index(repo, &branch)? else { return Ok(vec![]) };
+    let Some((_, _, index)) = merge_index(repo, &branch)? else {
+        return Ok(vec![]);
+    };
     let mut out = Vec::new();
     for conflict in index.conflicts()? {
         let c = conflict?;
-        let Some(any) = c.our.as_ref().or(c.their.as_ref()).or(c.ancestor.as_ref()) else { continue };
+        let Some(any) = c.our.as_ref().or(c.their.as_ref()).or(c.ancestor.as_ref()) else {
+            continue;
+        };
         let path = String::from_utf8_lossy(&any.path).into_owned();
         let base = entry_bytes(repo, c.ancestor.as_ref())?;
         let ours = entry_bytes(repo, c.our.as_ref())?;
@@ -238,7 +280,13 @@ fn conflict_files(repo: &Repository, our_label: &str, their_label: &str) -> Resu
             String::from_utf8_lossy(res.content()).into_owned()
         };
         let text = |b: Option<Vec<u8>>| b.map(|b| String::from_utf8_lossy(&b).into_owned());
-        out.push(ConflictFile { path, ours: text(ours), theirs: text(theirs), merged, binary });
+        out.push(ConflictFile {
+            path,
+            ours: text(ours),
+            theirs: text(theirs),
+            merged,
+            binary,
+        });
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(out)
@@ -251,7 +299,9 @@ fn conflict_files(repo: &Repository, our_label: &str, their_label: &str) -> Resu
 fn resolve_merge(repo: &Repository, sig: &Signature, resolutions: &[Resolution]) -> Result<Merge> {
     let branch = branch_name(repo)?;
     commit_all(repo, sig)?;
-    let Some((ours, theirs, mut index)) = merge_index(repo, &branch)? else { return Ok(Merge::Nothing) };
+    let Some((ours, theirs, mut index)) = merge_index(repo, &branch)? else {
+        return Ok(Merge::Nothing);
+    };
     if repo.graph_descendant_of(ours.id(), theirs.id())? || ours.id() == theirs.id() {
         return Ok(Merge::Nothing);
     }
@@ -263,14 +313,20 @@ fn resolve_merge(repo: &Repository, sig: &Signature, resolutions: &[Resolution])
         .collect();
     paths.sort();
     paths.dedup();
-    let unresolved: Vec<String> =
-        paths.iter().filter(|p| !resolutions.iter().any(|r| &r.path == *p)).cloned().collect();
+    let unresolved: Vec<String> = paths
+        .iter()
+        .filter(|p| !resolutions.iter().any(|r| &r.path == *p))
+        .cloned()
+        .collect();
     if !unresolved.is_empty() {
         return Ok(Merge::Conflict(unresolved));
     }
     for path in &paths {
         index.conflict_remove(Path::new(path))?;
-        let res = resolutions.iter().find(|r| &r.path == path).expect("checked above");
+        let res = resolutions
+            .iter()
+            .find(|r| &r.path == path)
+            .expect("checked above");
         if let Some(content) = &res.content {
             let id = repo.blob(content.as_bytes())?;
             let zero = IndexTime::new(0, 0);
@@ -295,7 +351,14 @@ fn resolve_merge(repo: &Repository, sig: &Signature, resolutions: &[Resolution])
     }
     let tree = repo.find_tree(index.write_tree_to(repo)?)?;
     repo.checkout_tree(tree.as_object(), Some(CheckoutBuilder::new().safe()))?;
-    repo.commit(Some("HEAD"), sig, sig, "Merge notes from GitHub (conflicts resolved)", &tree, &[&ours, &theirs])?;
+    repo.commit(
+        Some("HEAD"),
+        sig,
+        sig,
+        "Merge notes from GitHub (conflicts resolved)",
+        &tree,
+        &[&ours, &theirs],
+    )?;
     Ok(Merge::Updated)
 }
 
@@ -312,19 +375,29 @@ fn push(repo: &Repository, branch: &str, token: &str) -> Result<()> {
     });
     let mut opts = PushOptions::new();
     opts.remote_callbacks(callbacks);
-    remote.push(&[format!("refs/heads/{branch}:refs/heads/{branch}")], Some(&mut opts))?;
+    remote.push(
+        &[format!("refs/heads/{branch}:refs/heads/{branch}")],
+        Some(&mut opts),
+    )?;
     if let Some(msg) = rejected.take() {
         return Err(Error::PushRejected(msg));
     }
     // Keep the remote-tracking ref current so ahead/behind is right.
     if let Some(oid) = local_oid(repo, branch) {
-        repo.reference(&format!("refs/remotes/origin/{branch}"), oid, true, "simonides-md: pushed")?;
+        repo.reference(
+            &format!("refs/remotes/origin/{branch}"),
+            oid,
+            true,
+            "simonides-md: pushed",
+        )?;
     }
     Ok(())
 }
 
 fn run_sync(repo: &Repository, token: &str, login: &str, name: &str) -> Result<SyncResult> {
-    let _guard = SYNC_LOCK.lock().map_err(|_| Error::Other("sync lock poisoned".into()))?;
+    let _guard = SYNC_LOCK
+        .lock()
+        .map_err(|_| Error::Other("sync lock poisoned".into()))?;
     let sig = Signature::now(name, &format!("{login}@users.noreply.github.com"))?;
     let branch = branch_name(repo)?;
 
@@ -340,13 +413,21 @@ fn run_sync(repo: &Repository, token: &str, login: &str, name: &str) -> Result<S
     if pushed {
         push(repo, &branch, token)?;
     }
-    Ok(SyncResult::Synced { status: status(repo)?, pulled, pushed })
+    Ok(SyncResult::Synced {
+        status: status(repo)?,
+        pulled,
+        pushed,
+    })
 }
 
 /// The files in conflict with GitHub (as of the last sync), with both versions.
 /// `ours_label` / `theirs_label` name the sides in the combined text.
 #[tauri::command]
-pub fn sync_conflicts(app: AppHandle, ours_label: String, theirs_label: String) -> Result<Vec<ConflictFile>> {
+pub fn sync_conflicts(
+    app: AppHandle,
+    ours_label: String,
+    theirs_label: String,
+) -> Result<Vec<ConflictFile>> {
     conflict_files(&open(&app)?, &ours_label, &theirs_label)
 }
 
@@ -363,7 +444,9 @@ pub async fn sync_resolve(
     let token = github::require_token()?;
     tauri::async_runtime::spawn_blocking(move || {
         let repo = Repository::open(path)?;
-        let _guard = SYNC_LOCK.lock().map_err(|_| Error::Other("sync lock poisoned".into()))?;
+        let _guard = SYNC_LOCK
+            .lock()
+            .map_err(|_| Error::Other("sync lock poisoned".into()))?;
         let sig = Signature::now(&name, &format!("{login}@users.noreply.github.com"))?;
         let branch = branch_name(&repo)?;
         commit_all(&repo, &sig)?;
@@ -377,7 +460,11 @@ pub async fn sync_resolve(
         if ahead > 0 {
             push(&repo, &branch, &token)?;
         }
-        Ok(SyncResult::Synced { status: status(&repo)?, pulled, pushed: ahead > 0 })
+        Ok(SyncResult::Synced {
+            status: status(&repo)?,
+            pulled,
+            pushed: ahead > 0,
+        })
     })
     .await
     .map_err(|e| Error::Other(e.to_string()))?
@@ -422,7 +509,10 @@ mod tests {
         let a = Repository::clone(url, &dirs.a).unwrap();
         write(&dirs.a, "README.md", "# Hi\n\nline\n");
         commit_all(&a, &sig()).unwrap();
-        a.find_remote("origin").unwrap().push(&["refs/heads/main:refs/heads/main"], None).ok();
+        a.find_remote("origin")
+            .unwrap()
+            .push(&["refs/heads/main:refs/heads/main"], None)
+            .ok();
         let b = Repository::clone(url, &dirs.b).unwrap();
         (dirs, a, b)
     }
@@ -432,7 +522,11 @@ mod tests {
         commit_all(repo, &sig()).unwrap();
         repo.find_remote("origin")
             .unwrap()
-            .fetch(&[format!("+refs/heads/{branch}:refs/remotes/origin/{branch}")], None, None)
+            .fetch(
+                &[format!("+refs/heads/{branch}:refs/remotes/origin/{branch}")],
+                None,
+                None,
+            )
             .unwrap();
         let m = merge_remote(repo, &branch, &sig()).unwrap();
         if !matches!(m, Merge::Conflict(_)) {
@@ -485,15 +579,30 @@ mod tests {
         assert_eq!(f.path, "README.md");
         assert_eq!(f.ours.as_deref(), Some("# Hi\n\nfrom b\n"));
         assert_eq!(f.theirs.as_deref(), Some("# Hi\n\nfrom a\n"));
-        assert!(f.merged.contains("<<<<<<< mine") && f.merged.contains(">>>>>>> github"), "{}", f.merged);
+        assert!(
+            f.merged.contains("<<<<<<< mine") && f.merged.contains(">>>>>>> github"),
+            "{}",
+            f.merged
+        );
         assert!(!f.binary);
 
         // No choice given: nothing is merged.
-        assert!(matches!(resolve_merge(&b, &sig(), &[]).unwrap(), Merge::Conflict(p) if p == vec!["README.md"]));
+        assert!(
+            matches!(resolve_merge(&b, &sig(), &[]).unwrap(), Merge::Conflict(p) if p == vec!["README.md"])
+        );
 
-        let choice = vec![Resolution { path: "README.md".into(), content: Some("# Hi\n\nboth\n".into()) }];
-        assert!(matches!(resolve_merge(&b, &sig(), &choice).unwrap(), Merge::Updated));
-        assert_eq!(std::fs::read_to_string(dirs.b.join("README.md")).unwrap(), "# Hi\n\nboth\n");
+        let choice = vec![Resolution {
+            path: "README.md".into(),
+            content: Some("# Hi\n\nboth\n".into()),
+        }];
+        assert!(matches!(
+            resolve_merge(&b, &sig(), &choice).unwrap(),
+            Merge::Updated
+        ));
+        assert_eq!(
+            std::fs::read_to_string(dirs.b.join("README.md")).unwrap(),
+            "# Hi\n\nboth\n"
+        );
         assert!(dirs.b.join("other.md").exists());
         let head = b.head().unwrap().peel_to_commit().unwrap();
         assert_eq!(head.parent_count(), 2);
@@ -514,8 +623,14 @@ mod tests {
         assert!(matches!(local_sync(&b), Merge::Conflict(_)));
         let files = conflict_files(&b, "mine", "github").unwrap();
         assert_eq!(files[0].ours, None);
-        let choice = vec![Resolution { path: "README.md".into(), content: None }];
-        assert!(matches!(resolve_merge(&b, &sig(), &choice).unwrap(), Merge::Updated));
+        let choice = vec![Resolution {
+            path: "README.md".into(),
+            content: None,
+        }];
+        assert!(matches!(
+            resolve_merge(&b, &sig(), &choice).unwrap(),
+            Merge::Updated
+        ));
         assert!(!dirs.b.join("README.md").exists());
     }
 
@@ -532,9 +647,17 @@ mod tests {
                 let root = std::env::temp_dir().join(format!(
                     "simonides-md-sync-{}-{}",
                     std::process::id(),
-                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_nanos()
                 ));
-                let d = Dirs { remote: root.join("remote.git"), a: root.join("a"), b: root.join("b"), root };
+                let d = Dirs {
+                    remote: root.join("remote.git"),
+                    a: root.join("a"),
+                    b: root.join("b"),
+                    root,
+                };
                 std::fs::create_dir_all(&d.root).unwrap();
                 d
             }

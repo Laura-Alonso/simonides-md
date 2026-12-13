@@ -115,7 +115,11 @@ pub async fn github_device_start() -> Result<DeviceCode> {
         .await?;
     match res {
         OAuthResponse::Ok(code) => Ok(code),
-        OAuthResponse::Err { error, error_description, .. } => Err(match error.as_str() {
+        OAuthResponse::Err {
+            error,
+            error_description,
+            ..
+        } => Err(match error.as_str() {
             "device_flow_disabled" => Error::DeviceFlowDisabled,
             _ => Error::GitHub(error_description.unwrap_or(error)),
         }),
@@ -146,9 +150,15 @@ pub async fn github_device_poll(device_code: String) -> Result<PollResult> {
             save_token(&t.access_token)?;
             Ok(PollResult::Success { user })
         }
-        OAuthResponse::Err { error, error_description, interval } => match error.as_str() {
+        OAuthResponse::Err {
+            error,
+            error_description,
+            interval,
+        } => match error.as_str() {
             "authorization_pending" => Ok(PollResult::Pending),
-            "slow_down" => Ok(PollResult::SlowDown { interval: interval.unwrap_or(10) }),
+            "slow_down" => Ok(PollResult::SlowDown {
+                interval: interval.unwrap_or(10),
+            }),
             "expired_token" => Err(Error::LoginExpired),
             "access_denied" => Err(Error::LoginDenied),
             "device_flow_disabled" => Err(Error::DeviceFlowDisabled),
@@ -215,7 +225,9 @@ async fn fetch_user(token: &str) -> Result<User> {
 /// The logged-in user, or `None` when there is no stored token.
 #[tauri::command]
 pub async fn github_current_user() -> Result<Option<User>> {
-    let Some(token) = token()? else { return Ok(None) };
+    let Some(token) = token()? else {
+        return Ok(None);
+    };
     match fetch_user(&token).await {
         Ok(user) => Ok(Some(user)),
         Err(Error::TokenRejected) => Ok(None),
@@ -259,7 +271,9 @@ pub fn valid_repo_name(name: &str) -> bool {
         && name.len() <= 100
         && name != "."
         && name != ".."
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
 /// Creates a repo under the user's account. `auto_init` gives it an

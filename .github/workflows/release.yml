@@ -6,7 +6,7 @@
 #
 # Se ejecuta cuando subes una etiqueta que empieza por "v" (por ejemplo v0.2.0),
 # o a mano desde la pestaña Actions de GitHub ("Run workflow").
-# Compila la app para macOS (Apple e Intel) y Windows, y crea una Release
+# Compila la app para macOS (chip Apple) y Windows, y crea una Release
 # en BORRADOR con los instaladores. Tú revisas el borrador y pulsas "Publish".
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -33,9 +33,6 @@ jobs:
           - nombre: macOS Apple (M1/M2/M3/M4)
             platform: macos-latest
             args: "--target aarch64-apple-darwin"
-          - nombre: macOS Intel
-            platform: macos-latest
-            args: "--target x86_64-apple-darwin"
           - nombre: Windows
             platform: windows-latest
             args: ""
@@ -72,11 +69,12 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      # 5. Instalar Rust. En macOS añadimos los dos "targets" (Apple e Intel).
+      # 5. Instalar Rust. En macOS añadimos el "target" de los Mac con chip Apple.
+      #    (Los Mac Intel no se compilan: Apple dejó de venderlos en 2023.)
       - name: Instalar Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
 
       # 6. Guardar en caché lo compilado de Rust para que la próxima vez tarde menos.
       - name: Caché de Rust
@@ -118,7 +116,6 @@ jobs:
             | Sistema | Archivo |
             |---------|---------|
             | macOS con chip Apple (M1, M2, M3, M4…) | `simonides-md_X.Y.Z_aarch64.dmg` |
-            | macOS con procesador Intel | `simonides-md_X.Y.Z_x64.dmg` |
             | Windows 10/11 | `simonides-md_X.Y.Z_x64-setup.exe` |
 
             La primera vez que la abras, el sistema avisará de que la app no está verificada.

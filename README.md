@@ -27,10 +27,9 @@ Go to **[Releases](https://github.com/Laura-Alonso/simonides-md/releases/latest)
 | System | File |
 |--------|------|
 | Mac with Apple silicon (M1, M2, M3, M4…) | `simonides-md_…_aarch64.dmg` |
-| Mac with an Intel processor | `simonides-md_…_x64.dmg` |
 | Windows 10/11 | `simonides-md_…_x64-setup.exe` |
 
-Not sure which Mac you have? Apple menu  → **About This Mac**. If it says "Chip Apple M…", it's the first one; if it says "Processor Intel…", the second.
+The Mac version needs Apple silicon (M1 or later): Apple menu  → **About This Mac** should say "Chip Apple M…". Macs with an Intel processor are not supported.
 
 ### macOS
 

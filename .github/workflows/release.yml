@@ -61,7 +61,7 @@ jobs:
 
       # 3. Instalar pnpm (la misma versión mayor que usas en tu Mac).
       - name: Instalar pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 12
 

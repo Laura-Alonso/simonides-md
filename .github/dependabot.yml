@@ -1,0 +1,10 @@
+# Monthly pull requests (against dev) to update the GitHub Actions used in
+# .github/workflows. npm and cargo are left out on purpose: the tauri crate and
+# @tauri-apps/api must be bumped together, which Dependabot would not do.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: monthly

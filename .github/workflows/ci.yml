@@ -1,0 +1,68 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Workflow de COMPROBACIONES (integración continua) de simonides-md
+#
+# Copia este archivo a:  .github/workflows/ci.yml
+# Explicación: guía de publicación, documento 05
+#
+# Se ejecuta en cada push a main y en cada pull request.
+# Comprueba tipos (pnpm check), tests del frontend (pnpm test)
+# y tests de Rust (cargo test). No publica nada.
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: Comprobaciones
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Si subes dos cambios seguidos a la misma rama, cancela la comprobación anterior.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  comprobar:
+    name: Tipos y tests
+    # macOS porque es donde desarrollas y evita instalar librerías de Linux para Tauri.
+    runs-on: macos-latest
+
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Instalar pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Instalar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Caché de Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Comprobar tipos (svelte-check)
+        run: pnpm check
+
+      - name: Tests del frontend (Vitest)
+        run: pnpm test
+
+      # Rust necesita que exista la carpeta build/ (tauri la incrusta al compilar).
+      - name: Compilar el frontend
+        run: pnpm build
+
+      - name: Tests de Rust
+        working-directory: src-tauri
+        run: cargo test

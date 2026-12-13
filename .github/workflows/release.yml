@@ -1,0 +1,132 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Workflow de PUBLICACIÓN de simonides-md
+#
+# Copia este archivo a:  .github/workflows/release.yml
+# Explicación línea a línea: guía de publicación, documento 05
+#
+# Se ejecuta cuando subes una etiqueta que empieza por "v" (por ejemplo v0.2.0),
+# o a mano desde la pestaña Actions de GitHub ("Run workflow").
+# Compila la app para macOS (Apple e Intel) y Windows, y crea una Release
+# en BORRADOR con los instaladores. Tú revisas el borrador y pulsas "Publish".
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: Publicar versión
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+# Permiso para que el robot pueda crear la Release y subir archivos.
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    name: Compilar (${{ matrix.nombre }})
+    strategy:
+      # Si falla un sistema, que los demás sigan (así ves todos los errores a la vez).
+      fail-fast: false
+      matrix:
+        include:
+          - nombre: macOS Apple (M1/M2/M3/M4)
+            platform: macos-latest
+            args: "--target aarch64-apple-darwin"
+          - nombre: macOS Intel
+            platform: macos-latest
+            args: "--target x86_64-apple-darwin"
+          - nombre: Windows
+            platform: windows-latest
+            args: ""
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      # 1. Descargar el código del repositorio.
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      # 2. Comprobar que la etiqueta (v0.2.0) coincide con la versión de package.json (0.2.0).
+      #    Evita publicar por error una versión con el número equivocado.
+      - name: Comprobar que la versión coincide con la etiqueta
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          VERSION_PAQUETE="v$(node -p "require('./package.json').version")"
+          if [ "$VERSION_PAQUETE" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::La etiqueta es ${GITHUB_REF_NAME} pero package.json dice ${VERSION_PAQUETE}. Ver el documento 10 de la guía de publicación"
+            exit 1
+          fi
+
+      # 3. Instalar pnpm (la misma versión mayor que usas en tu Mac).
+      - name: Instalar pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      # 4. Instalar Node.js y reutilizar la caché de paquetes entre ejecuciones.
+      - name: Instalar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # 5. Instalar Rust. En macOS añadimos los dos "targets" (Apple e Intel).
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      # 6. Guardar en caché lo compilado de Rust para que la próxima vez tarde menos.
+      - name: Caché de Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      # 7. Instalar las dependencias de JavaScript exactamente como dice pnpm-lock.yaml.
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      # 8. Compilar, empaquetar y subir a la Release (lo hace todo la acción oficial de Tauri).
+      - name: Compilar y publicar
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Client ID de la OAuth App (se graba dentro de la app). Ver doc 05, paso 5.3.
+          SIMONIDESMD_GITHUB_CLIENT_ID: ${{ vars.SIMONIDESMD_GITHUB_CLIENT_ID }}
+
+          # ── Actualizaciones automáticas (doc 08). Descomenta cuando las actives. ──
+          # TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          # TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+          # ── Firma oficial de Apple (doc 07). Descomenta solo si tienes cuenta de desarrollador. ──
+          # APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          # APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          # APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          # APPLE_ID: ${{ secrets.APPLE_ID }}
+          # APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          # APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        with:
+          # __VERSION__ se sustituye solo por la versión de la app (p. ej. 0.2.0).
+          tagName: v__VERSION__
+          releaseName: "simonides-md v__VERSION__"
+          releaseBody: |
+            ## Descargas
+
+            | Sistema | Archivo |
+            |---------|---------|
+            | macOS con chip Apple (M1, M2, M3, M4…) | `simonides-md_X.Y.Z_aarch64.dmg` |
+            | macOS con procesador Intel | `simonides-md_X.Y.Z_x64.dmg` |
+            | Windows 10/11 | `simonides-md_X.Y.Z_x64-setup.exe` |
+
+            La primera vez que la abras, el sistema avisará de que la app no está verificada.
+            Instrucciones: https://github.com/${{ github.repository }}#instalación
+
+            ## Novedades
+
+            (Escribe aquí los cambios de esta versión antes de publicar. Ver CHANGELOG.md)
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

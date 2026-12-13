@@ -43,6 +43,7 @@
       "icons/icon.ico"
     ],
     "macOS": {
+      "signingIdentity": "-",
       "dmg": {
         "background": "dmg/background.tiff",
         "windowSize": {

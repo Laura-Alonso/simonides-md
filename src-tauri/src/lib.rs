@@ -23,6 +23,8 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     enable_spell_checking();
     tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             github::github_device_start,

@@ -30,6 +30,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "publisher": "Laura Alonso",
     "copyright": "© 2026 Laura Alonso",
     "category": "Productivity",
@@ -58,6 +59,18 @@
           "x": 480,
           "y": 170
         }
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA4ODdBNDZGM0U0RkZDNzAKUldSdy9FOCtiNlNIQ0FvM2FIN2xyTUZ3c0N4Q09wdXY3UWJKTVFwcmtFTVRyYnIxbnArYnBLdCsK",
+      "endpoints": [
+        "https://github.com/Laura-Alonso/simonides-md/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

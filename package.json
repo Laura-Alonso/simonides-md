@@ -26,6 +26,8 @@
     "@lezer/highlight": "^1.2.5",
     "@tauri-apps/api": "^2.12.5",
     "@tauri-apps/plugin-opener": "^2.7.3",
+    "@tauri-apps/plugin-process": "~2.4.0",
+    "@tauri-apps/plugin-updater": "~2.14.1",
     "codemirror": "^6.0.2",
     "d3-force": "^3.0.1",
     "dompurify": "^3.5.0",

@@ -295,7 +295,11 @@ const en = {
 	'error.folder_in_use': 'The local folder is already used by something else.',
 	'error.invalid_repo_name': 'Use only letters, numbers, "-", "_" and ".".',
 	'error.path_exists': 'A note or folder with that name already exists here.',
-	'error.network': 'Could not reach GitHub. Check your connection.'
+	'error.network': 'Could not reach GitHub. Check your connection.',
+	'update.available': 'simonides-md {version} is available',
+	'update.install': 'Update and restart',
+	'update.downloading': 'Downloading update…',
+	'update.failed': 'The update could not be installed'
 } as const;
 
 export type Key = keyof typeof en;
@@ -594,7 +598,11 @@ const es: Record<Key, string> = {
 	'error.folder_in_use': 'La carpeta local ya la está usando otra cosa.',
 	'error.invalid_repo_name': 'Usa solo letras, números, "-", "_" y ".".',
 	'error.path_exists': 'Ya existe una nota o carpeta con ese nombre aquí.',
-	'error.network': 'No se pudo conectar con GitHub. Revisa tu conexión.'
+	'error.network': 'No se pudo conectar con GitHub. Revisa tu conexión.',
+	'update.available': 'Hay una versión nueva de simonides-md: {version}',
+	'update.install': 'Actualizar y reiniciar',
+	'update.downloading': 'Descargando actualización…',
+	'update.failed': 'No se ha podido instalar la actualización'
 };
 
 export const locales = { en, es } as const;

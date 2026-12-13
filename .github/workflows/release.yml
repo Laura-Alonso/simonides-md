@@ -90,7 +90,7 @@ jobs:
 
       # 8. Compilar, empaquetar y subir a la Release (lo hace todo la acción oficial de Tauri).
       - name: Compilar y publicar
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Client ID de la OAuth App (se graba dentro de la app). Ver doc 05, paso 5.3.

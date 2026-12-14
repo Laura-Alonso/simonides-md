@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- New notes go into the folder selected in the file tree, as in VS Code: click a folder, then + or ⌘/Ctrl+N. Each folder also shows a + button on hover.
+- Drag `.md` files from Finder, Explorer or another app onto the file tree (or anywhere in the window) to add them as notes. Existing notes are never overwritten.
+- The version is shown in the avatar menu, with "Check for updates". After an update the app says so once, and a dot on the avatar leads to the release notes.
+
 ### Security
 
 - Opening the app no longer uploads anything when automatic sync is off: it only downloads. The first upload from a computer shows the repository, whether it is public, and every file that will be published.
@@ -13,7 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Raw HTML in a note can no longer imitate the app's links and embeds.
 - Images from the internet are not loaded until you allow them (per note, or always from the avatar menu), so sites can't see when you read a note.
 - A content security policy now applies to both windows, and image access is limited to the open vault.
-- `serde_json` updated to 1.0.157. The bundled OpenSSL is gone (macOS and Windows use the system TLS).
+- `serde_json` updated to 1.0.157.
 - Release workflow: actions pinned to commits, least-privilege permissions, builds only from `v*` tags, and a `SHA256SUMS.txt` with each release.
 
 ### Changed

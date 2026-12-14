@@ -222,6 +222,32 @@ fn write_in(root: &Path, path: &str, content: &str) -> Result<()> {
     write_atomic(&file, content.as_bytes())
 }
 
+/// Add a note brought in from outside (a `.md` dropped from another app)
+/// at `path`, or at `name-1.md`, `name-2.md`… if that is taken. Never
+/// overwrites. Returns the path actually written.
+fn import_in(root: &Path, path: &str, content: &str) -> Result<String> {
+    if !is_note(path) {
+        return Err(Error::Other("Notes must end in .md".into()));
+    }
+    let rel = free_path(root, path)?;
+    let file = resolve(root, &rel)?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&file)?;
+    f.write_all(content.as_bytes())?;
+    f.sync_all()?;
+    Ok(rel)
+}
+
+#[tauri::command]
+pub fn notes_import(app: AppHandle, path: String, content: String) -> Result<String> {
+    import_in(&root(&app)?, &path, &content)
+}
+
 /// Write a note, creating parent folders as needed.
 #[tauri::command]
 pub fn notes_write(app: AppHandle, path: String, content: String) -> Result<()> {
@@ -630,6 +656,30 @@ mod tests {
         std::fs::write(root.join("folder/a.md"), "changed").unwrap();
         std::fs::write(root.join("b-other.md"), "outside the folder").unwrap();
         assert_eq!(untracked_in(&root, "folder").unwrap(), 2);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn import_never_overwrites() {
+        let root = temp_vault();
+        assert_eq!(
+            import_in(&root, "folder/new.md", "x").unwrap(),
+            "folder/new.md"
+        );
+        assert_eq!(
+            import_in(&root, "folder/a.md", "y").unwrap(),
+            "folder/a-1.md"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("folder/a.md")).unwrap(),
+            "a"
+        );
+        assert_eq!(
+            import_in(&root, "sub/dir/n.md", "z").unwrap(),
+            "sub/dir/n.md"
+        );
+        assert!(import_in(&root, "x.txt", "").is_err());
+        assert!(import_in(&root, ".git/x.md", "").is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 

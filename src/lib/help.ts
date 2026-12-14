@@ -96,6 +96,8 @@ export const HELP: HelpSection[] = [
 			{ text: 'help.rename' },
 			{ text: 'help.move' },
 			{ text: 'help.newFolder' },
+			{ text: 'help.newInFolder' },
+			{ text: 'help.importDrop' },
 			{ text: 'help.delete' }
 		]
 	},
@@ -106,7 +108,8 @@ export const HELP: HelpSection[] = [
 			{ text: 'help.autoSync' },
 			{ text: 'help.openSync' },
 			{ text: 'help.firstUpload' },
-			{ text: 'help.conflicts' }
+			{ text: 'help.conflicts' },
+			{ text: 'help.updates' }
 		]
 	}
 ];

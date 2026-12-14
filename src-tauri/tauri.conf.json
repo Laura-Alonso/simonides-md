@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "simonides-md",
+        "dragDropEnabled": false,
         "width": 1200,
         "height": 800
       }

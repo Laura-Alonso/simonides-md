@@ -217,6 +217,9 @@ const en = {
 	'help.move': 'Drag notes and folders onto a folder to move them; links are updated',
 	'help.newFolder': 'New folder: the folder button above the tree',
 	'help.delete': 'Deleting asks first and says how many notes link there; it goes to the system trash and Git keeps old versions',
+	'help.newInFolder': 'Like VS Code: click a folder to select it and + (or ⌘/Ctrl+N) creates the note inside it; or hover a folder and press its +',
+	'help.importDrop': 'Drag .md files from Finder, Explorer or another app onto a folder in the tree (or anywhere in the window) to add them as notes',
+	'help.updates': 'Avatar menu → "Check for updates"; the version is shown at the bottom. After an update, a dot on the avatar leads to what’s new',
 	'help.remoteImages': 'Images from the internet are not loaded until you press "Load them" above the note, or turn on "Load images from the internet" in the avatar menu',
 	'help.openSync': 'Opening the app only downloads from GitHub; it uploads only with Sync or automatic sync',
 	'help.firstUpload': 'The first upload from a computer shows the repository, whether it is public, and the files that will be published',
@@ -324,7 +327,16 @@ const en = {
 	'update.available': 'simonides-md {version} is available',
 	'update.install': 'Update and restart',
 	'update.downloading': 'Downloading update…',
-	'update.failed': 'The update could not be installed'
+	'update.failed': 'The update could not be installed',
+	'update.updated': 'simonides-md was updated to v{version}',
+	'update.whatsNew': 'What’s new',
+	'update.whatsNewIn': 'What’s new in v{version}',
+	'update.check': 'Check for updates',
+	'update.checking': 'Checking for updates…',
+	'update.latest': 'You have the latest version (v{version})',
+	'update.checkFailed': 'Could not check for updates. Are you online?',
+	'import.done': '{n} note(s) added',
+	'import.onlyMarkdown': 'Only Markdown files (.md) can be added; the others were skipped.'
 } as const;
 
 export type Key = keyof typeof en;
@@ -545,6 +557,9 @@ const es: Record<Key, string> = {
 	'help.move': 'Arrastra notas y carpetas sobre una carpeta para moverlas; se actualizan los enlaces',
 	'help.newFolder': 'Nueva carpeta: el botón de carpeta encima del árbol',
 	'help.delete': 'Eliminar pide confirmación y dice cuántas notas enlazan ahí; va a la papelera del sistema y Git guarda las versiones anteriores',
+	'help.newInFolder': 'Como en VS Code: haz clic en una carpeta para seleccionarla y + (o ⌘/Ctrl+N) crea la nota dentro; o pasa el ratón por una carpeta y pulsa su +',
+	'help.importDrop': 'Arrastra archivos .md desde el Finder, el Explorador u otra app a una carpeta del árbol (o a cualquier parte de la ventana) para añadirlos como notas',
+	'help.updates': 'Menú del avatar → "Buscar actualizaciones"; la versión aparece abajo. Tras actualizar, un punto en el avatar lleva a las novedades',
 	'help.remoteImages': 'Las imágenes de internet no se cargan hasta que pulsas "Cargarlas" encima de la nota, o activas "Cargar imágenes de internet" en el menú del avatar',
 	'help.openSync': 'Al abrir la app solo se descarga de GitHub; solo se sube con Sincronizar o con la sincronización automática',
 	'help.firstUpload': 'La primera subida desde un ordenador muestra el repositorio, si es público y los archivos que se publicarán',
@@ -652,7 +667,16 @@ const es: Record<Key, string> = {
 	'update.available': 'Hay una versión nueva de simonides-md: {version}',
 	'update.install': 'Actualizar y reiniciar',
 	'update.downloading': 'Descargando actualización…',
-	'update.failed': 'No se ha podido instalar la actualización'
+	'update.failed': 'No se ha podido instalar la actualización',
+	'update.updated': 'simonides-md se ha actualizado a la v{version}',
+	'update.whatsNew': 'Novedades',
+	'update.whatsNewIn': 'Novedades de la v{version}',
+	'update.check': 'Buscar actualizaciones',
+	'update.checking': 'Buscando actualizaciones…',
+	'update.latest': 'Tienes la última versión (v{version})',
+	'update.checkFailed': 'No se pudo buscar actualizaciones. ¿Hay conexión a internet?',
+	'import.done': '{n} nota(s) añadida(s)',
+	'import.onlyMarkdown': 'Solo se pueden añadir archivos Markdown (.md); los demás se han ignorado.'
 };
 
 export const locales = { en, es } as const;

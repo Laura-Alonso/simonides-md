@@ -7,7 +7,7 @@
 	import VaultView from '$lib/components/VaultView.svelte';
 	import ReaderWindow from '$lib/components/ReaderWindow.svelte';
 	import { isReaderWindow } from '$lib/reader';
-	import { checkForUpdates } from '$lib/updater';
+	import { announceVersion, checkForUpdates } from '$lib/updater.svelte';
 	import { github, vault as vaultApi, type User, type Vault } from '$lib/api';
 	import { i18n, setLocale, t, errorText, type Locale } from '$lib/i18n.svelte';
 
@@ -18,6 +18,7 @@
 
 	onMount(async () => {
 		if (reader) return;
+		announceVersion();
 		// In `pnpm tauri dev` this would offer to "update" to the latest release.
 		if (!import.meta.env.DEV) checkForUpdates();
 		try {

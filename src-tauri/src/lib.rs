@@ -41,6 +41,7 @@ pub fn run() {
             notes::notes_read,
             notes::notes_read_all,
             notes::notes_write,
+            notes::notes_import,
             notes::notes_rename,
             notes::attachment_save,
             notes::notes_empty_dirs,

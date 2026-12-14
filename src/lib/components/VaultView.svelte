@@ -48,6 +48,8 @@
 	import { linkTarget } from '$lib/editor/wikilinks';
 	import type { Command } from '$lib/commands';
 	import { DIAGRAMS, diagramTemplate, type DiagramKind } from '$lib/editor/diagrams';
+	import { droppedFiles, importMarkdown } from '$lib/importer';
+	import { version, checkForUpdates, openReleaseNotes } from '$lib/updater.svelte';
 
 	let {
 		vault,
@@ -445,7 +447,8 @@
 	let newName = $state('');
 
 	/** `dir`: the folder to start in (default: the open note's folder). */
-	function openNewNote(dir: string = notes.current ? dirname(notes.current) : '') {
+	/** New note: in the folder selected in the file tree (VS Code-style). */
+	function openNewNote(dir: string = notes.treeDir) {
 		newName = dir ? `${dir}/` : '';
 		newOpen = true;
 	}
@@ -454,7 +457,7 @@
 	let folderOpen = $state(false);
 	let folderName = $state('');
 
-	function openNewFolder(dir: string = notes.current ? dirname(notes.current) : '') {
+	function openNewFolder(dir: string = notes.treeDir) {
 		folderName = dir ? `${dir}/` : '';
 		folderOpen = true;
 	}
@@ -571,6 +574,24 @@
 		}
 	}
 
+	// Files dropped anywhere else in the window: never let the webview open
+	// them (it would navigate away from the app); a .md becomes a note in the
+	// folder selected in the file tree.
+	function onWindowDragOver(e: DragEvent) {
+		if (e.dataTransfer?.types.includes('Files')) {
+			e.preventDefault();
+			e.dataTransfer.dropEffect = 'copy';
+		}
+	}
+
+	function onWindowDrop(e: DragEvent) {
+		const files = droppedFiles(e);
+		// Already handled where it was dropped (file tree, editor).
+		if (!files.length || e.defaultPrevented) return;
+		e.preventDefault();
+		importMarkdown(files, notes.treeDir);
+	}
+
 	/** Leave the vault (switch or log out) only once the note is saved. */
 	async function leave(fn: () => void) {
 		try {
@@ -619,7 +640,7 @@
 	});
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} ondragover={onWindowDragOver} ondrop={onWindowDrop} />
 
 <div class="flex h-screen flex-col bg-background text-foreground">
 	<header class="flex h-11 shrink-0 items-center gap-1 bg-header px-2 text-header-fg">
@@ -778,11 +799,18 @@
 			{#if dark}<Sun class="size-4" />{:else}<Moon class="size-4" />{/if}
 		</Button>
 
-		<DropdownMenu.Root>
+		<DropdownMenu.Root onOpenChange={(open) => open && (version.unseen = false)}>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}
-					<button {...props} type="button" class="ml-1 rounded-full" title={user.login}>
+					<button {...props} type="button" class="relative ml-1 rounded-full" title={user.login}>
 						<img src={user.avatar_url} alt="" class="size-7 rounded-full" />
+						{#if version.unseen}
+							<!-- Just updated: a dot until the menu is opened (it shows "What's new"). -->
+							<span
+								class="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-tab-active-fg ring-2 ring-header"
+								aria-label={t('update.updated', { version: version.current })}
+							></span>
+						{/if}
 					</button>
 				{/snippet}
 			</DropdownMenu.Trigger>
@@ -828,6 +856,16 @@
 				>
 					{t('images.always')}
 				</DropdownMenu.CheckboxItem>
+				<DropdownMenu.Separator />
+				{#if version.justUpdated}
+					<DropdownMenu.Item class="font-medium text-link" onSelect={openReleaseNotes}>
+						{t('update.whatsNewIn', { version: version.current })}
+					</DropdownMenu.Item>
+				{/if}
+				<DropdownMenu.Item onSelect={() => checkForUpdates(true)}>{t('update.check')}</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={openReleaseNotes} class="text-xs text-muted-foreground">
+					simonides-md {version.current ? `v${version.current}` : ''}
+				</DropdownMenu.Item>
 				<DropdownMenu.Separator />
 				<DropdownMenu.Item onSelect={() => leave(onChangeVault)}>{t('vault.change')}</DropdownMenu.Item>
 				<DropdownMenu.Item onSelect={() => leave(onLogout)}>{t('repos.logout')}</DropdownMenu.Item>

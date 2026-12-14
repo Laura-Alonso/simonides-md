@@ -10,6 +10,7 @@ const api = {
 	read: (path: string) => invoke<string>('notes_read', { path }),
 	readAll: () => invoke<AllNotes>('notes_read_all'),
 	write: (path: string, content: string) => invoke<void>('notes_write', { path, content }),
+	import: (path: string, content: string) => invoke<string>('notes_import', { path, content }),
 	rename: (from: string, to: string) => invoke<void>('notes_rename', { from, to }),
 	emptyDirs: () => invoke<string[]>('notes_empty_dirs'),
 	mkdir: (path: string) => invoke<void>('notes_mkdir', { path }),
@@ -89,6 +90,16 @@ class Notes {
 	recent = $state<string[]>([]);
 	/** The note the graph's "around this note" view centres on: the last note shown. */
 	graphCenter = $state<string | null>(null);
+	/** What is selected in the file tree, as in VS Code: a folder, a note, or
+	 *  null for the vault root. New notes and folders go there. It follows the
+	 *  open note, and clicking a folder selects that folder. */
+	treeSelected = $state<string | null>(null);
+	/** The folder new notes go into: the selected folder, or the selected note's folder. */
+	get treeDir(): string {
+		const sel = this.treeSelected;
+		if (!sel) return '';
+		return /\.md$/i.test(sel) ? sel.slice(0, Math.max(0, sel.lastIndexOf('/'))) : sel;
+	}
 	/** Ask the file tree to show a folder or note (expand, scroll to it). */
 	reveal = $state<{ path: string; seq: number } | null>(null);
 
@@ -436,6 +447,26 @@ class Notes {
 		await this.open(path);
 		this.editing = true;
 		return true;
+	}
+
+	/**
+	 * Add Markdown files dropped from another app into folder `dir`. Names
+	 * already taken get `-1`, `-2`… (nothing is overwritten). Opens the last
+	 * one added and returns the paths written.
+	 */
+	async importFiles(dir: string, files: File[]): Promise<string[]> {
+		const added: string[] = [];
+		for (const file of files) {
+			const name = file.name.normalize('NFC').replace(/\.(md|markdown)$/i, '').replace(/[/\\:]+/g, '-').replace(/^\.+/, '') || 'note';
+			const text = await file.text();
+			added.push(await api.import(`${dir ? `${dir}/` : ''}${name}.md`, text));
+		}
+		if (!added.length) return added;
+		await this.refresh();
+		this.contentVersion++;
+		await this.open(added[added.length - 1]);
+		await this.refreshStatus();
+		return added;
 	}
 
 	// ---------- folders and deleting ----------

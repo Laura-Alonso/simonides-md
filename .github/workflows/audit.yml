@@ -1,0 +1,57 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# simonides-md DEPENDENCY AUDIT workflow
+#
+# Checks the locked JavaScript and Rust dependencies against the npm and
+# RustSec advisory databases: on every push to main, on pull requests, and
+# every Monday (new advisories appear without any change here).
+# It publishes nothing.
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: Dependency audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    name: npm advisories (pnpm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+
+      # Reads pnpm-lock.yaml only; nothing is installed.
+      - name: Audit the lockfile
+        run: pnpm audit --prod --audit-level moderate
+
+  rust:
+    name: RustSec advisories (cargo audit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      # Fails on vulnerabilities; unmaintained/unsound notices are listed as
+      # warnings (GTK crates only used on Linux, which isn't a release target).
+      - name: Audit Cargo.lock
+        working-directory: src-tauri
+        run: cargo audit

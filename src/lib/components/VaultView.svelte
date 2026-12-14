@@ -37,7 +37,7 @@
 	} from '$lib/reader';
 	import { dirname, joinPath } from '$lib/markdown/links';
 	import { extractLinks, type Heading } from '$lib/markdown/render';
-	import type { User, Vault } from '$lib/api';
+	import { github, sync as syncApi, type SyncPreview, type User, type Vault } from '$lib/api';
 	import { i18n, setLocale, t, errorText } from '$lib/i18n.svelte';
 	import { mode, setMode } from 'mode-watcher';
 	import PanelLeft from '@lucide/svelte/icons/panel-left';
@@ -176,6 +176,7 @@
 		{ id: 'reader-window', label: t('cmd.readerWindow'), run: openReader },
 		{ id: 'spellcheck', label: t('cmd.spellcheck'), run: () => update({ spellcheck: !settings.spellcheck }) },
 		{ id: 'full-width', label: t('cmd.fullWidth'), run: () => update({ fullWidth: !settings.fullWidth }) },
+		{ id: 'remote-images', label: t('images.always'), run: () => update({ remoteImages: !settings.remoteImages }) },
 		...DIAGRAMS.map((kind) => ({
 			id: `diagram-${kind}`,
 			label: t('cmd.diagram', { kind: t(`diagram.${kind}`) }),
@@ -307,10 +308,12 @@
 	onMount(() => {
 		// The layout (incl. a collapsed sidebar) is restored from the last session.
 		requestAnimationFrame(() => (sidebarOpen = !(sidebar?.isCollapsed() ?? false)));
-		// Open the vault, then pull whatever the other computer pushed.
+		// Open the vault, then bring in whatever the other computer pushed.
+		// Uploading only happens with auto-sync on or the Sync button: opening
+		// the app never publishes local files by itself.
 		notes
 			.init(vault.path)
-			.then(() => doSync(true))
+			.then(() => (settings.autoSync ? doSync(true) : doPull()))
 			.catch((err) => toast.error(errorText(err)));
 
 		// The reader window asks for the note when it opens; its links open here.
@@ -325,9 +328,16 @@
 		];
 
 		// Closing the window: always save; with auto-sync on, sync first (max 15 s).
-		const unlisten = getCurrentWindow().onCloseRequested(async () => {
+		// If the note can't be saved the window stays open with the text in it.
+		const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
+			try {
+				await notes.flush();
+			} catch (err) {
+				event.preventDefault();
+				saveFailed(err, t('save.closeBlocked'));
+				return;
+			}
 			await closeReaderWindow().catch(() => {});
-			await notes.flush().catch(() => {});
 			if (settings.autoSync && notes.pending > 0) {
 				toast.loading(t('sync.closing'));
 				await Promise.race([doSync(true), new Promise((r) => setTimeout(r, 15000))]);
@@ -346,9 +356,56 @@
 		return () => clearInterval(timer);
 	});
 
+	/** Download only, when opening the vault with auto-sync off. */
+	async function doPull() {
+		if (notes.syncing) return;
+		try {
+			const res = await notes.pull();
+			if (res.result === 'synced' && res.pulled) toast.success(t('sync.pulled'));
+		} catch {
+			/* offline or not logged in: the Sync button reports it */
+		}
+	}
+
+	// ---------- first upload ----------
+	// Before this computer uploads to a repository for the first time, show
+	// where it goes, whether it is public, and which files would be published.
+	const approvalKey = $derived(`simonides-md:upload-approved:${vault.full_name.toLowerCase()}`);
+	let upload = $state<(SyncPreview & { isPrivate: boolean | null }) | null>(null);
+	let uploadOpen = $state(false);
+	let uploadAnswer: ((ok: boolean) => void) | null = null;
+
+	function answerUpload(ok: boolean) {
+		uploadOpen = false;
+		uploadAnswer?.(ok);
+		uploadAnswer = null;
+	}
+
+	async function approveUpload(quiet: boolean): Promise<boolean> {
+		if (localStorage.getItem(approvalKey)) return true;
+		await notes.flush();
+		const preview = await syncApi.preview();
+		if (!preview.changed.length && !preview.ahead) return true;
+		if (quiet) return false;
+		const isPrivate = await github
+			.repo(vault.full_name)
+			.then((r) => r.private)
+			.catch(() => null);
+		upload = { ...preview, isPrivate };
+		uploadOpen = true;
+		const ok = await new Promise<boolean>((resolve) => (uploadAnswer = resolve));
+		if (ok) localStorage.setItem(approvalKey, new Date().toISOString());
+		return ok;
+	}
+
 	async function doSync(quiet = false) {
 		if (notes.syncing) return;
 		try {
+			if (!(await approveUpload(quiet))) {
+				// Not approved yet: still bring in GitHub's changes.
+				await doPull();
+				return;
+			}
 			const res = await notes.sync(user.login, user.name ?? user.login);
 			if (res.result === 'conflict') {
 				toast.error(t('sync.conflict', { files: res.files.join(', ') }), {
@@ -414,7 +471,13 @@
 	}
 
 	// ---------- delete ----------
-	let deleting = $state<{ path: string; isDir: boolean; notes: number; linkedFrom: number } | null>(null);
+	let deleting = $state<{
+		path: string;
+		isDir: boolean;
+		notes: number;
+		linkedFrom: number;
+		untracked: number;
+	} | null>(null);
 	let deleteOpen = $state(false);
 
 	/** Ask before deleting a note or folder, saying what it affects. */
@@ -431,7 +494,9 @@
 		} catch {
 			/* the count is only informative */
 		}
-		deleting = { path, isDir, notes: inside.length, linkedFrom };
+		// Files Git can't bring back (new, changed or ignored).
+		const untracked = isDir ? await notes.untracked(path).catch(() => 0) : 0;
+		deleting = { path, isDir, notes: inside.length, linkedFrom, untracked };
 		deleteOpen = true;
 	}
 
@@ -506,10 +571,52 @@
 		}
 	}
 
+	/** Leave the vault (switch or log out) only once the note is saved. */
 	async function leave(fn: () => void) {
-		await run(() => notes.flush());
+		try {
+			await notes.flush();
+		} catch (err) {
+			saveFailed(err);
+			return;
+		}
 		fn();
 	}
+
+	/** A save failed: the text stays in the editor; offer retry or copy. */
+	function saveFailed(err: unknown, extra?: string) {
+		toast.error(t('save.failed', { error: errorText(err) }) + (extra ? ` ${extra}` : ''), {
+			id: 'save-failed',
+			duration: Infinity,
+			action: { label: t('save.retry'), onClick: () => retrySave() },
+			cancel: { label: t('save.copy'), onClick: () => copyNote() }
+		});
+	}
+
+	async function retrySave() {
+		try {
+			await notes.flush();
+			toast.dismiss('save-failed');
+			toast.success(t('note.saved'));
+		} catch (err) {
+			saveFailed(err);
+		}
+	}
+
+	async function copyNote() {
+		await navigator.clipboard.writeText(notes.content);
+		toast.success(t('save.copied'));
+	}
+
+	// Autosave failed in the background: say so once per failure.
+	$effect(() => {
+		if (notes.saveState === 'error' && notes.saveError) saveFailed(notes.saveError);
+	});
+
+	// Search and the graph leave out notes too big to load.
+	$effect(() => {
+		const n = notes.skipped.length;
+		if (n) toast.warning(t('search.skipped', { n: String(n) }), { id: 'notes-skipped' });
+	});
 </script>
 
 <svelte:window {onkeydown} />
@@ -553,7 +660,14 @@
 					onclick={() => revealCrumb(i)}>{crumb}</button
 				>
 			{/each}
-			{#if notes.current && notes.saveState !== 'saved'}
+			{#if notes.current && notes.saveState === 'error'}
+				<button
+					type="button"
+					class="ml-2 shrink-0 rounded bg-destructive px-1.5 text-xs text-white"
+					title={errorText(notes.saveError)}
+					onclick={retrySave}>{t('save.notSaved')}</button
+				>
+			{:else if notes.current && notes.saveState !== 'saved'}
 				<span class="ml-2 shrink-0 text-xs text-header-fg/60">{t('note.saving')}</span>
 			{/if}
 		</div>
@@ -707,6 +821,12 @@
 					onCheckedChange={(v) => update({ spellcheck: v })}
 				>
 					{t('editor.spellcheck')}
+				</DropdownMenu.CheckboxItem>
+				<DropdownMenu.CheckboxItem
+					checked={settings.remoteImages}
+					onCheckedChange={(v) => update({ remoteImages: v })}
+				>
+					{t('images.always')}
 				</DropdownMenu.CheckboxItem>
 				<DropdownMenu.Separator />
 				<DropdownMenu.Item onSelect={() => leave(onChangeVault)}>{t('vault.change')}</DropdownMenu.Item>
@@ -942,12 +1062,47 @@
 					{#if deleting.linkedFrom}
 						<span>{t('delete.linked', { n: String(deleting.linkedFrom) })}</span>
 					{/if}
+					{#if deleting.untracked}
+						<span class="text-destructive">{t('delete.untracked', { n: String(deleting.untracked) })}</span>
+					{/if}
 					<span>{t('delete.history')}</span>
 				</Dialog.Description>
 			</Dialog.Header>
 			<Dialog.Footer>
 				<Button type="button" variant="ghost" onclick={() => (deleteOpen = false)}>{t('note.cancel')}</Button>
 				<Button type="button" variant="destructive" onclick={doDelete}>{t('delete.button')}</Button>
+			</Dialog.Footer>
+		{/if}
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={uploadOpen} onOpenChange={(o) => !o && answerUpload(false)}>
+	<Dialog.Content class="sm:max-w-lg">
+		{#if upload}
+			<Dialog.Header>
+				<Dialog.Title>{t('upload.title')}</Dialog.Title>
+				<Dialog.Description class="flex flex-col gap-2">
+					<span>{t('upload.body', { repo: upload.full_name })}</span>
+					{#if upload.isPrivate === false}
+						<span class="font-medium text-destructive">{t('upload.public')}</span>
+					{:else if upload.isPrivate}
+						<span>{t('upload.private')}</span>
+					{:else}
+						<span class="text-destructive">{t('upload.unknownVisibility')}</span>
+					{/if}
+				</Dialog.Description>
+			</Dialog.Header>
+			<ul class="max-h-60 overflow-y-auto rounded border bg-muted/40 p-2 font-mono text-xs">
+				{#each upload.changed as path (path)}
+					<li class="truncate" title={path}>{path}</li>
+				{/each}
+				{#if upload.ahead}
+					<li class="font-sans text-muted-foreground">{t('upload.commits', { n: String(upload.ahead) })}</li>
+				{/if}
+			</ul>
+			<Dialog.Footer>
+				<Button type="button" variant="ghost" onclick={() => answerUpload(false)}>{t('note.cancel')}</Button>
+				<Button type="button" onclick={() => answerUpload(true)}>{t('upload.confirm')}</Button>
 			</Dialog.Footer>
 		{/if}
 	</Dialog.Content>

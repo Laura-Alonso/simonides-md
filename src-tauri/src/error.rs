@@ -24,6 +24,10 @@ pub enum Error {
     InvalidRepoName,
     #[error("{0} already exists")]
     PathExists(String),
+    #[error("{0} is not allowed: it is outside the notes, a link, or Git's own data")]
+    PathNotAllowed(String),
+    #[error("Refusing to send the GitHub token to {0}")]
+    UnexpectedRemote(String),
     #[error("GitHub rejected the upload: {0}")]
     PushRejected(String),
     #[error("GitHub: {0}")]
@@ -53,6 +57,8 @@ impl Error {
             Error::FolderInUse(_) => "folder_in_use",
             Error::InvalidRepoName => "invalid_repo_name",
             Error::PathExists(_) => "path_exists",
+            Error::PathNotAllowed(_) => "path_not_allowed",
+            Error::UnexpectedRemote(_) => "unexpected_remote",
             Error::PushRejected(_) => "push_rejected",
             Error::GitHub(_) => "github",
             Error::Http(_) => "network",

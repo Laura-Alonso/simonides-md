@@ -5,6 +5,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- Opening the app no longer uploads anything when automatic sync is off: it only downloads. The first upload from a computer shows the repository, whether it is public, and every file that will be published.
+- The GitHub token is only sent to the selected repository on github.com. If the local clone's remote points anywhere else, sync stops.
+- File operations stay inside the vault: symbolic links, junctions and Git's own `.git` folder are refused.
+- Raw HTML in a note can no longer imitate the app's links and embeds.
+- Images from the internet are not loaded until you allow them (per note, or always from the avatar menu), so sites can't see when you read a note.
+- A content security policy now applies to both windows, and image access is limited to the open vault.
+- `serde_json` updated to 1.0.157. The bundled OpenSSL is gone (macOS and Windows use the system TLS).
+- Release workflow: actions pinned to commits, least-privilege permissions, builds only from `v*` tags, and a `SHA256SUMS.txt` with each release.
+
+### Changed
+
+- Deleting a note or folder moves it to the system trash. The dialog warns about files Git can't bring back.
+- Notes are saved atomically. A failed save keeps the window open and offers retry or copying the text.
+- Keeping one side of a conflict keeps that exact file, including images and other binary files.
+- Very large notes are left out of search and the graph instead of slowing the app down.
+- Renaming keeps going if a link can't be rewritten, and lists the notes left to fix.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

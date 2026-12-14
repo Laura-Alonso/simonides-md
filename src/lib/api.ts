@@ -40,7 +40,8 @@ export const github = {
 	logout: () => invoke<void>('github_logout'),
 	listRepos: () => invoke<Repo[]>('github_list_repos'),
 	createRepo: (name: string, isPrivate: boolean) =>
-		invoke<Repo>('github_create_repo', { name, private: isPrivate })
+		invoke<Repo>('github_create_repo', { name, private: isPrivate }),
+	repo: (fullName: string) => invoke<Repo>('github_repo', { fullName })
 };
 
 export const vault = {
@@ -67,18 +68,39 @@ export interface ConflictFile {
 	theirs: string | null;
 	/** Both versions with conflict markers around the differing parts. */
 	merged: string;
+	/** Not text: `ours`/`theirs` are empty and only keeping one side is offered. */
 	binary: boolean;
+	/** Git object IDs of the two sides shown (null: deleted on that side). */
+	ours_id: string | null;
+	theirs_id: string | null;
 }
 
-/** Final text of a conflicting file, or null to delete it. */
+export type Choice =
+	| { kind: 'ours' }
+	| { kind: 'theirs' }
+	| { kind: 'text'; content: string }
+	| { kind: 'delete' };
+
+/** The user's choice for a conflicting file, with the versions it was made on. */
 export interface Resolution {
 	path: string;
-	content: string | null;
+	choice: Choice;
+	ours_id: string | null;
+	theirs_id: string | null;
+}
+
+/** What a sync would upload (shown before the first upload from this computer). */
+export interface SyncPreview {
+	full_name: string;
+	changed: string[];
+	ahead: number;
 }
 
 export const sync = {
 	status: () => invoke<SyncStatus>('sync_status'),
 	run: (login: string, name: string) => invoke<SyncResult>('sync_run', { login, name }),
+	pull: () => invoke<SyncResult>('sync_pull'),
+	preview: () => invoke<SyncPreview>('sync_preview'),
 	conflicts: (oursLabel: string, theirsLabel: string) =>
 		invoke<ConflictFile[]>('sync_conflicts', { oursLabel, theirsLabel }),
 	resolve: (login: string, name: string, resolutions: Resolution[]) =>

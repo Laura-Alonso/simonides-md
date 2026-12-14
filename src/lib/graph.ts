@@ -21,7 +21,7 @@ export async function buildGraph(
 	index: LinkIndex,
 	includeMissing: boolean
 ): Promise<{ nodes: GraphNode[]; links: GraphLink[] }> {
-	const all = await invoke<[string, string][]>('notes_read_all');
+	const { notes: all } = await invoke<{ notes: [string, string][] }>('notes_read_all');
 	const nodes = new Map<string, GraphNode>();
 	const node = (id: string, missing: boolean) => {
 		let n = nodes.get(id);

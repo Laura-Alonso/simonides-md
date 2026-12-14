@@ -177,3 +177,51 @@ describe('diagram templates', () => {
 			}
 	});
 });
+
+describe('raw HTML cannot imitate app controls', () => {
+	it('strips control attributes from author HTML', () => {
+		const out = html(
+			'<a href="#" data-note="../../.ssh/id_rsa.md" data-heading="x">a</a>\n\n' +
+				'<span class="embed" data-embed="secret.md"><span class="embed-body"></span></span>\n\n' +
+				'<a data-external="file:///etc/passwd">b</a> <a data-missing="x" data-sm-mark="guess">c</a>'
+		);
+		for (const attr of ['data-note', 'data-embed', 'data-heading', 'data-external', 'data-missing', 'data-sm-mark']) {
+			expect(out, attr).not.toContain(attr);
+		}
+	});
+
+	it('keeps the attributes on links and embeds the renderer made', () => {
+		const out = html('[[Beta]] ![[Beta]] [ext](https://example.com) [Beta](topics/deep/Beta.md#Part) [[Nope]]');
+		expect(out).toContain('data-note="topics/deep/Beta.md"');
+		expect(out).toContain('data-embed="topics/deep/Beta.md"');
+		expect(out).toContain('data-external="https://example.com"');
+		expect(out).toContain('data-heading="part"');
+		expect(out).toContain('data-missing="Nope"');
+		expect(out).not.toContain('data-sm-mark');
+	});
+});
+
+describe('internet images', () => {
+	const src = '![a](https://tracker.example/a.png) <img src="//x.example/b.png"> <img srcset="https://x.example/c.png 2x">\n\n' +
+		'<p style="background:url(https://x.example/d.png)">t</p>\n\n![local](img/e.png)';
+
+	it('are not loaded by default', () => {
+		const r = renderMarkdown(src, env());
+		expect(r.html).not.toContain('tracker.example');
+		expect(r.html).not.toContain('x.example');
+		expect(r.html).toContain('asset://localhost/vault/img/e.png');
+		expect(r.blocked).toBe(4);
+	});
+
+	it('load when allowed', () => {
+		const r = renderMarkdown(src, env(), { remoteImages: true });
+		expect(r.html).toContain('https://tracker.example/a.png');
+		expect(r.blocked).toBe(0);
+	});
+
+	it('leaves links alone', () => {
+		const r = renderMarkdown('[site](https://example.com) <a href="https://example.com">x</a>', env());
+		expect(r.blocked).toBe(0);
+		expect(r.html).toContain('href="https://example.com"');
+	});
+});

@@ -10,6 +10,7 @@
 	import { notes } from '$lib/notes.svelte';
 	import { sameSlug } from '$lib/markdown/links';
 	import { errorText, t } from '$lib/i18n.svelte';
+	import { settings, remoteAllowed } from '$lib/settings.svelte';
 
 	let {
 		source,
@@ -27,9 +28,14 @@
 
 	let el = $state<HTMLElement>();
 
+	/** Internet images load only when the user allows them (always, or for this note). */
+	const remoteImages = $derived(settings.remoteImages || remoteAllowed.has(path));
 	const rendered = $derived(
-		renderMarkdown(source, { path, index: notes.index, assetUrl: notes.assetUrl })
+		renderMarkdown(source, { path, index: notes.index, assetUrl: notes.assetUrl }, { remoteImages })
 	);
+
+	/** Only notes in the vault's list are read for embeds and previews. */
+	const known = (p: string) => notes.files.includes(p);
 	const dark = $derived(mode.current === 'dark');
 
 	$effect(() => onHeadings?.(rendered.headings));
@@ -59,13 +65,14 @@
 						return;
 					}
 					try {
+						if (!known(target)) throw new Error('not a note');
 						const text = await notes.read(target);
 						const heading = box.dataset.heading;
 						const source = heading ? sectionOf(text, heading) : text;
 						const { html } = renderMarkdown(
 							source,
 							{ path: target, index: notes.index, assetUrl: notes.assetUrl },
-							{ properties: false }
+							{ properties: false, remoteImages }
 						);
 						if (isCurrent()) body.innerHTML = html;
 					} catch {
@@ -144,6 +151,7 @@
 				await openUrl(external);
 			} else if (note) {
 				e.preventDefault();
+				if (!known(note)) return;
 				hidePreview(0);
 				const here = (e.metaKey || e.ctrlKey) && e.button !== 1;
 				await notes.open(note, heading ?? null, { here });
@@ -160,6 +168,10 @@
 				scrollToId(decodeURIComponent(href.slice(1)));
 			} else if (href === '#') {
 				e.preventDefault();
+			} else if (href) {
+				// A link written as raw HTML: never navigate the app window itself.
+				e.preventDefault();
+				if (/^(https?|mailto):/i.test(href)) await openUrl(href);
 			}
 		} catch (err) {
 			toast.error(errorText(err));
@@ -192,13 +204,14 @@
 		showTimer = setTimeout(async () => {
 			const target = a.dataset.note!;
 			try {
+				if (!known(target)) return;
 				const text = await notes.read(target);
 				if (hovered !== a) return;
-				const { html } = renderMarkdown(previewSource(text), {
-					path: target,
-					index: notes.index,
-					assetUrl: notes.assetUrl
-				});
+				const { html } = renderMarkdown(
+					previewSource(text),
+					{ path: target, index: notes.index, assetUrl: notes.assetUrl },
+					{ remoteImages }
+				);
 				const r = a.getBoundingClientRect();
 				const width = 340;
 				const above = r.bottom > window.innerHeight * 0.6;
@@ -219,6 +232,15 @@
 		if (a && !a.contains(e.relatedTarget as Node)) hidePreview();
 	}
 </script>
+
+{#if rendered.blocked && !remoteImages}
+	<div class="remote-bar mb-3 flex items-center gap-2 rounded border bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground">
+		<span>{t('images.blocked')}</span>
+		<button type="button" class="ml-auto shrink-0 font-medium text-link hover:underline" onclick={() => remoteAllowed.add(path)}
+			>{t('images.load')}</button
+		>
+	</div>
+{/if}
 
 {#key dark}
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_mouse_events_have_key_events, a11y_no_noninteractive_element_interactions -->

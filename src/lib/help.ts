@@ -69,7 +69,8 @@ export const HELP: HelpSection[] = [
 			{ text: 'help.undo', keys: ['Mod+Z', 'Shift+Mod+Z'] },
 			{ text: 'help.scrollSync' },
 			{ text: 'help.readerWindow' },
-			{ text: 'help.spellcheck' }
+			{ text: 'help.spellcheck' },
+			{ text: 'help.remoteImages' }
 		]
 	},
 	{
@@ -95,6 +96,8 @@ export const HELP: HelpSection[] = [
 			{ text: 'help.rename' },
 			{ text: 'help.move' },
 			{ text: 'help.newFolder' },
+			{ text: 'help.newInFolder' },
+			{ text: 'help.importDrop' },
 			{ text: 'help.delete' }
 		]
 	},
@@ -103,7 +106,10 @@ export const HELP: HelpSection[] = [
 		items: [
 			{ text: 'help.syncNow', keys: ['Shift+Mod+S'] },
 			{ text: 'help.autoSync' },
-			{ text: 'help.conflicts' }
+			{ text: 'help.openSync' },
+			{ text: 'help.firstUpload' },
+			{ text: 'help.conflicts' },
+			{ text: 'help.updates' }
 		]
 	}
 ];

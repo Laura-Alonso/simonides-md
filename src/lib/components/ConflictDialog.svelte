@@ -53,10 +53,14 @@
 	};
 	const ready = $derived(files.length > 0 && files.every((f) => !problem(f)));
 
+	/** Keeping a side keeps Git's exact file (bytes and mode), so binaries
+	 *  are never re-encoded; only combined text is sent back as text. The
+	 *  object IDs let the backend refuse a choice made on older versions. */
 	function resolution(f: ConflictFile): Resolution {
 		const c = choices[f.path];
-		const content = c === 'ours' ? f.ours : c === 'theirs' ? f.theirs : (manual[f.path] ?? '');
-		return { path: f.path, content };
+		const ids = { ours_id: f.ours_id, theirs_id: f.theirs_id };
+		if (c === 'manual') return { path: f.path, choice: { kind: 'text', content: manual[f.path] ?? '' }, ...ids };
+		return { path: f.path, choice: { kind: c }, ...ids };
 	}
 
 	async function save() {

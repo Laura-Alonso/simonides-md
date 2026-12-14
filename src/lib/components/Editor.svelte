@@ -13,6 +13,7 @@
 	import { wikiCompletions } from '$lib/editor/wikilinks';
 	import { formatKeymap, linkOnPaste } from '$lib/editor/format';
 	import { isImage, saveAttachment } from '$lib/editor/attachments';
+	import { importMarkdown, isMarkdownFile } from '$lib/importer';
 	import { insertBlock } from '$lib/editor/diagrams';
 	import { renderMarkdown } from '$lib/markdown/render';
 	import { notes } from '$lib/notes.svelte';
@@ -159,7 +160,15 @@
 			return true;
 		},
 		drop(e, view) {
-			const files = [...(e.dataTransfer?.files ?? [])].filter(isImage);
+			const all = [...(e.dataTransfer?.files ?? [])];
+			// A .md from another app is added as a note (in the folder selected in the
+			// tree), not pasted into this one; other non-image files are ignored.
+			if (all.length && !all.some(isImage)) {
+				e.preventDefault();
+				if (all.some(isMarkdownFile)) importMarkdown(all, notes.treeDir);
+				return true;
+			}
+			const files = all.filter(isImage);
 			if (!files.length) return false;
 			e.preventDefault();
 			const pos = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? undefined;

@@ -1,6 +1,12 @@
 # Monthly pull requests (against dev) to update the GitHub Actions used in
-# .github/workflows. npm and cargo are left out on purpose: the tauri crate and
-# @tauri-apps/api must be bumped together, which Dependabot would not do.
+# .github/workflows (they are pinned to commit SHAs, so this is how they move).
+#
+# npm and cargo get no routine version updates (open-pull-requests-limit: 0):
+# the tauri crate and @tauri-apps/api must be bumped together, which
+# Dependabot would not do. The entries are still needed so Dependabot
+# *security* updates (Settings → Code security → Dependabot security updates)
+# open pull requests for vulnerable dependencies in Cargo.lock and
+# pnpm-lock.yaml.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -8,3 +14,17 @@ updates:
     target-branch: dev
     schedule:
       interval: monthly
+
+  - package-ecosystem: npm
+    directory: /
+    target-branch: dev
+    open-pull-requests-limit: 0
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    target-branch: dev
+    open-pull-requests-limit: 0
+    schedule:
+      interval: weekly

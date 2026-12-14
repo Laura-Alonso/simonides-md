@@ -298,3 +298,21 @@ pub async fn github_create_repo(name: String, private: bool) -> Result<Repo> {
     }
     Ok(check(res).await?.json().await?)
 }
+
+/// One repository, to show where a sync uploads to and whether it is public.
+#[tauri::command]
+pub async fn github_repo(full_name: String) -> Result<Repo> {
+    let (owner, name) = full_name.split_once('/').ok_or(Error::InvalidRepoName)?;
+    if !valid_repo_name(owner) || !valid_repo_name(name) {
+        return Err(Error::InvalidRepoName);
+    }
+    let token = require_token()?;
+    let res = api(
+        reqwest::Method::GET,
+        &format!("/repos/{owner}/{name}"),
+        &token,
+    )
+    .send()
+    .await?;
+    Ok(check(res).await?.json().await?)
+}

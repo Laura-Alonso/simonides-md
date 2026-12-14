@@ -31,6 +31,15 @@ Go to **[Releases](https://github.com/Laura-Alonso/simonides-md/releases/latest)
 
 The Mac version needs Apple silicon (M1 or later): Apple menu  → **About This Mac** should say "Chip Apple M…". Macs with an Intel processor are not supported.
 
+### Checking a download
+
+Each release lists a `SHA256SUMS.txt` with the SHA-256 checksum of every installer, computed by the GitHub Actions run that built them. Before opening the installer, check that yours matches:
+
+- **macOS** (Terminal): `shasum -a 256 ~/Downloads/simonides-md_*_aarch64.dmg`
+- **Windows** (PowerShell): `Get-FileHash $HOME\Downloads\simonides-md_*_x64-setup.exe`
+
+Compare the result with the line for that file in `SHA256SUMS.txt`. If it differs, don't open the file. Download it again from the Releases page.
+
 ### macOS
 
 1. Open the `.dmg` and drag **simonides-md** to **Applications**.
@@ -38,10 +47,10 @@ The Mac version needs Apple silicon (M1 or later): Apple menu  → **About This 
 3. Go to **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway** next to "simonides-md".
 4. Confirm with your password. You only need to do this the first time.
 
-If you see *"simonides-md is damaged and can't be opened"*, open the **Terminal** app and run:
+If you see *"simonides-md is damaged and can't be opened"*, first [check the download](#checking-a-download). Only if the checksum matches, open the **Terminal** app and remove the download mark from this one app (nothing else):
 
 ```bash
-xattr -cr /Applications/simonides-md.app
+xattr -d com.apple.quarantine /Applications/simonides-md.app
 ```
 
 ### Windows
@@ -50,7 +59,7 @@ xattr -cr /Applications/simonides-md.app
 2. If **"Windows protected your PC"** appears, click **More info** → **Run anyway**.
 3. Follow the installer.
 
-> These warnings appear because simonides-md is a small project without a paid code-signing certificate. The code is public and you can review it in this repository.
+> These warnings appear because simonides-md is a small project without a paid code-signing certificate, so your system can't confirm who published the installer. That's why checking the download against `SHA256SUMS.txt` matters. The code is public and you can review it in this repository. Once installed, updates are verified with the app's own signing key before they are applied.
 
 ## Getting started
 

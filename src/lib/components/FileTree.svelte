@@ -10,6 +10,8 @@
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import * as ContextMenu from '$lib/components/ui/context-menu/index.js';
 	import Pencil from '@lucide/svelte/icons/pencil';
+	import Plus from '@lucide/svelte/icons/plus';
+	import { droppedFiles, importMarkdown } from '$lib/importer';
 	import { t, errorText } from '$lib/i18n.svelte';
 
 	let {
@@ -62,11 +64,18 @@
 	const tree = $derived(buildTree(notes.files, notes.emptyDirs));
 	const expanded = new SvelteSet<string>();
 
-	// Keep the folders of the open note expanded.
+	// Keep the folders of the open note expanded, and select the note (VS Code-style:
+	// the selection follows the open note; clicking a folder selects the folder).
 	$effect(() => {
 		const parts = notes.current?.split('/').slice(0, -1) ?? [];
 		parts.forEach((_, i) => expanded.add(parts.slice(0, i + 1).join('/')));
+		notes.treeSelected = notes.current;
 	});
+
+	function selectFolder(path: string) {
+		notes.treeSelected = path;
+		toggle(path);
+	}
 
 	// ---------- reveal (breadcrumb clicks) ----------
 	let list = $state<HTMLElement>();
@@ -110,11 +119,15 @@
 		return !(dir === from || dir.startsWith(`${from}/`));
 	}
 
+	/** Files dragged in from another app (Finder, Explorer, an editor…). */
+	const fromOutside = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files') && !dragging;
+
 	function ondragover(e: DragEvent, dir: string) {
-		if (!e.dataTransfer?.types.includes(DRAG_TYPE) || !canDrop(dragging, dir)) return;
+		const outside = fromOutside(e);
+		if (!outside && (!e.dataTransfer?.types.includes(DRAG_TYPE) || !canDrop(dragging, dir))) return;
 		e.preventDefault();
 		e.stopPropagation();
-		e.dataTransfer.dropEffect = 'move';
+		e.dataTransfer!.dropEffect = outside ? 'copy' : 'move';
 		if (dropTarget !== dir) {
 			dropTarget = dir;
 			clearTimeout(openTimer);
@@ -137,6 +150,14 @@
 	}
 
 	async function ondrop(e: DragEvent, dir: string) {
+		const files = droppedFiles(e);
+		if (files.length && !dragging) {
+			ondragend();
+			e.preventDefault();
+			e.stopPropagation();
+			if ((await importMarkdown(files, dir)).length && dir) expanded.add(dir);
+			return;
+		}
 		const from = e.dataTransfer?.getData(DRAG_TYPE) ?? null;
 		ondragend();
 		if (!canDrop(from, dir)) return;
@@ -221,6 +242,21 @@
 	}
 </script>
 
+{#snippet newNoteButton(dir: string)}
+	<button
+		type="button"
+		class="absolute top-1/2 right-6 -translate-y-1/2 rounded p-1 text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-sidebar hover:text-sidebar-foreground focus-visible:opacity-100"
+		title={t('tree.newNoteHere')}
+		aria-label={t('tree.newNoteHere')}
+		onclick={() => {
+			notes.treeSelected = dir;
+			onNewNote(dir);
+		}}
+	>
+		<Plus class="size-3" />
+	</button>
+{/snippet}
+
 {#snippet renameButton(path: string, isDir: boolean)}
 	<button
 		type="button"
@@ -242,12 +278,14 @@
 					type="button"
 					data-path={sub.path}
 					draggable="true"
-					class="flex w-full items-center gap-1 rounded px-2 py-1 text-left text-sm text-muted-foreground hover:bg-sidebar-accent {dropTarget ===
+					class="flex w-full items-center gap-1 rounded px-2 py-1 text-left text-sm hover:bg-sidebar-accent {dropTarget ===
 					sub.path
 						? 'bg-sidebar-accent ring-1 ring-primary'
-						: ''} {flash === sub.path ? 'reveal-flash' : ''}"
+						: ''} {notes.treeSelected === sub.path
+						? 'bg-sidebar-accent text-sidebar-accent-foreground'
+						: 'text-muted-foreground'} {flash === sub.path ? 'reveal-flash' : ''}"
 					style:padding-left="{depth * 12 + 8}px"
-					onclick={() => toggle(sub.path)}
+					onclick={() => selectFolder(sub.path)}
 					ondragstart={(e) => ondragstart(e, sub.path, true)}
 					ondragover={(e) => ondragover(e, sub.path)}
 					ondragleave={(e) => ondragleave(e, sub.path)}
@@ -260,12 +298,18 @@
 						fill="currentColor"
 						aria-hidden="true"><path d="M6 4l4 4-4 4z" /></svg
 					>
-					<span class="truncate pr-5 font-medium">{sub.name}</span>
+					<span class="truncate pr-10 font-medium">{sub.name}</span>
 				</button>
+				{@render newNoteButton(sub.path)}
 				{@render renameButton(sub.path, true)}
 			</ContextMenu.Trigger>
 			<ContextMenu.Content class="w-52">
-				<ContextMenu.Item onSelect={() => onNewNote(sub.path)}>{t('tree.newNoteHere')}</ContextMenu.Item>
+				<ContextMenu.Item
+					onSelect={() => {
+						notes.treeSelected = sub.path;
+						onNewNote(sub.path);
+					}}>{t('tree.newNoteHere')}</ContextMenu.Item
+				>
 				<ContextMenu.Item onSelect={() => onNewFolder(sub.path)}>{t('tree.newFolderHere')}</ContextMenu.Item>
 				<ContextMenu.Separator />
 				<ContextMenu.Item onSelect={() => startRename(sub.path, true)}>{t('rename.action')}</ContextMenu.Item>
@@ -295,6 +339,9 @@
 				style:padding-left="{depth * 12 + 24}px"
 				title={file}
 				ondragstart={(e) => ondragstart(e, file, false)}
+				ondragover={(e) => ondragover(e, dirname(file))}
+				ondragleave={(e) => ondragleave(e, dirname(file))}
+				ondrop={(e) => ondrop(e, dirname(file))}
 				{ondragend}
 				onclick={(e) => notes.open(file, null, { here: e.metaKey || e.ctrlKey })}
 				onauxclick={(e) => e.button === 1 && notes.open(file)}
@@ -333,8 +380,10 @@
 </ul>
 <!-- Right-click below the tree: new note / folder at the top level. -->
 <ContextMenu.Root>
+<!-- Clicking the empty space selects the vault root (new notes go to the top level). -->
 <ContextMenu.Trigger
 	class="block min-h-24"
+	onclick={() => (notes.treeSelected = null)}
 	ondragover={(e) => ondragover(e, '')}
 	ondragleave={(e) => ondragleave(e, '')}
 	ondrop={(e) => ondrop(e, '')}

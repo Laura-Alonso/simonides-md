@@ -217,6 +217,8 @@
 .markdown :where(h1, h2, h3, h4) + * { margin-top: 0; }
 .markdown hr { margin: 1.75em 0; }
 .markdown img { margin: 0.5em 0; }
+/* An internet image that was not loaded (see images.blocked). */
+.markdown img.remote-blocked { display: inline-block; min-width: 3rem; min-height: 2rem; border: 1px dashed var(--border); border-radius: 4px; }
 
 /* Folds: code blocks, diagrams and image paragraphs can be collapsed. */
 .markdown details.fold > summary {

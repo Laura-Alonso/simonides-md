@@ -1,4 +1,5 @@
 // Per-machine preferences (kept in this computer's app storage, not in the repo).
+import { SvelteSet } from 'svelte/reactivity';
 
 const KEY = 'simonides-md:settings';
 
@@ -27,9 +28,14 @@ interface Settings {
 	searchDepth: number;
 	/** Whole-interface zoom (webview zoom factor), changed with ⌘/Ctrl + − / = / 0. */
 	zoom: number;
+	/** Load images from the internet in notes. Off: a site can't tell when a note is read. */
+	remoteImages: boolean;
 }
 
-const defaults: Settings = { autoSync: false, autoSyncMinutes: 5, graphShowMissing: true, graphLocal: false, graphDepth: 1, tocCollapsed: false, fullWidth: false, helpOpen: false, spellcheck: false, searchDepth: 0, zoom: DEFAULT_ZOOM };
+const defaults: Settings = { autoSync: false, autoSyncMinutes: 5, graphShowMissing: true, graphLocal: false, graphDepth: 1, tocCollapsed: false, fullWidth: false, helpOpen: false, spellcheck: false, searchDepth: 0, zoom: DEFAULT_ZOOM, remoteImages: false };
+
+/** Notes whose internet images the user chose to load (this session only). */
+export const remoteAllowed = new SvelteSet<string>();
 
 function load(): Settings {
 	try {

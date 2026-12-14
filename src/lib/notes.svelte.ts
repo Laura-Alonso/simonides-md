@@ -8,13 +8,31 @@ import { sync as syncApi, type Resolution, type SyncResult, type SyncStatus } fr
 const api = {
 	list: () => invoke<string[]>('notes_list'),
 	read: (path: string) => invoke<string>('notes_read', { path }),
-	readAll: () => invoke<[string, string][]>('notes_read_all'),
+	readAll: () => invoke<AllNotes>('notes_read_all'),
 	write: (path: string, content: string) => invoke<void>('notes_write', { path, content }),
+	import: (path: string, content: string) => invoke<string>('notes_import', { path, content }),
 	rename: (from: string, to: string) => invoke<void>('notes_rename', { from, to }),
 	emptyDirs: () => invoke<string[]>('notes_empty_dirs'),
 	mkdir: (path: string) => invoke<void>('notes_mkdir', { path }),
-	remove: (path: string) => invoke<void>('notes_delete', { path })
+	remove: (path: string) => invoke<void>('notes_delete', { path }),
+	untracked: (path: string) => invoke<number>('notes_untracked', { path })
 };
+
+/** Every note's text; notes too big to load are listed in `skipped`. */
+export interface AllNotes {
+	notes: [string, string][];
+	skipped: string[];
+}
+
+/** A rename moved the files but could not update links in some notes. */
+export class PendingRewrites extends Error {
+	code = 'pending_rewrites';
+	params: Record<string, string>;
+	constructor(public paths: string[]) {
+		super(`Links not updated in: ${paths.join(', ')}`);
+		this.params = { files: paths.join(', ') };
+	}
+}
 
 const SAVE_DELAY_MS = 600;
 
@@ -52,7 +70,11 @@ class Notes {
 	/** Heading to scroll to after the current note renders. */
 	scrollTo = $state<string | null>(null);
 	editing = $state(false);
-	saveState = $state<'saved' | 'saving' | 'dirty'>('saved');
+	saveState = $state<'saved' | 'saving' | 'dirty' | 'error'>('saved');
+	/** Why the last save failed (shown until a save works). */
+	saveError = $state<unknown>(null);
+	/** Notes left out of search and the graph because they are too big. */
+	skipped = $state<string[]>([]);
 	/** Bumped when the current note is replaced from disk (e.g. after a pull),
 	 *  so the editor reloads its document. */
 	revision = $state(0);
@@ -68,6 +90,16 @@ class Notes {
 	recent = $state<string[]>([]);
 	/** The note the graph's "around this note" view centres on: the last note shown. */
 	graphCenter = $state<string | null>(null);
+	/** What is selected in the file tree, as in VS Code: a folder, a note, or
+	 *  null for the vault root. New notes and folders go there. It follows the
+	 *  open note, and clicking a folder selects that folder. */
+	treeSelected = $state<string | null>(null);
+	/** The folder new notes go into: the selected folder, or the selected note's folder. */
+	get treeDir(): string {
+		const sel = this.treeSelected;
+		if (!sel) return '';
+		return /\.md$/i.test(sel) ? sel.slice(0, Math.max(0, sel.lastIndexOf('/'))) : sel;
+	}
 	/** Ask the file tree to show a folder or note (expand, scroll to it). */
 	reveal = $state<{ path: string; seq: number } | null>(null);
 
@@ -148,7 +180,9 @@ class Notes {
 	async readAll(): Promise<Map<string, string>> {
 		if (this.allVersion !== this.contentVersion || !this.allCache) {
 			const version = this.contentVersion;
-			this.allCache = new Map(await api.readAll());
+			const all = await api.readAll();
+			this.skipped = all.skipped;
+			this.allCache = new Map(all.notes);
 			this.allVersion = version;
 		}
 		const docs = new Map(this.allCache);
@@ -367,7 +401,9 @@ class Notes {
 		this.content = text;
 		this.saveState = text === this.savedContent ? 'saved' : 'dirty';
 		if (this.saveTimer) clearTimeout(this.saveTimer);
-		this.saveTimer = setTimeout(() => this.flush(), SAVE_DELAY_MS);
+		// A failed autosave shows in the header (saveState 'error'); the text
+		// stays in the editor and the next change or ⌘S tries again.
+		this.saveTimer = setTimeout(() => this.flush().catch(() => {}), SAVE_DELAY_MS);
 	}
 
 	/** Write pending changes to disk now. */
@@ -380,7 +416,16 @@ class Notes {
 		const text = this.content;
 		if (!path || text === this.savedContent) return;
 		this.saveState = 'saving';
-		await api.write(path, text);
+		try {
+			await api.write(path, text);
+		} catch (err) {
+			if (this.current === path) {
+				this.saveState = 'error';
+				this.saveError = err;
+			}
+			throw err;
+		}
+		this.saveError = null;
 		this.savedContent = text;
 		this.cache.set(path, text);
 		this.contentVersion++;
@@ -402,6 +447,26 @@ class Notes {
 		await this.open(path);
 		this.editing = true;
 		return true;
+	}
+
+	/**
+	 * Add Markdown files dropped from another app into folder `dir`. Names
+	 * already taken get `-1`, `-2`… (nothing is overwritten). Opens the last
+	 * one added and returns the paths written.
+	 */
+	async importFiles(dir: string, files: File[]): Promise<string[]> {
+		const added: string[] = [];
+		for (const file of files) {
+			const name = file.name.normalize('NFC').replace(/\.(md|markdown)$/i, '').replace(/[/\\:]+/g, '-').replace(/^\.+/, '') || 'note';
+			const text = await file.text();
+			added.push(await api.import(`${dir ? `${dir}/` : ''}${name}.md`, text));
+		}
+		if (!added.length) return added;
+		await this.refresh();
+		this.contentVersion++;
+		await this.open(added[added.length - 1]);
+		await this.refreshStatus();
+		return added;
 	}
 
 	// ---------- folders and deleting ----------
@@ -446,7 +511,7 @@ class Notes {
 		// Work out every rewrite before touching the disk.
 		const rewrites: { path: string; text: string }[] = [];
 		let links = 0;
-		for (const [path, text] of await api.readAll()) {
+		for (const [path, text] of (await api.readAll()).notes) {
 			const res = rewriteLinks(text, { oldPath: path, newPath: move(path), oldIndex, newIndex, move });
 			if (res.count) {
 				rewrites.push({ path: move(path), text: res.text });
@@ -454,14 +519,25 @@ class Notes {
 			}
 		}
 		await api.rename(from, to);
-		for (const r of rewrites) await api.write(r.path, r.text);
+		// The move is done: from here on, keep going whatever happens, so the
+		// app's paths match the disk, and report the notes whose links could
+		// not be rewritten (they can be fixed by hand or by renaming again).
+		const failed: string[] = [];
+		for (const r of rewrites) {
+			try {
+				await api.write(r.path, r.text);
+			} catch {
+				failed.push(r.path);
+			}
+		}
+		const written = rewrites.filter((r) => !failed.includes(r.path));
 
 		for (const tab of this.tabs) tab.history = tab.history.map(move);
 		this.recent = this.recent.map(move);
 		if (this.graphCenter) this.graphCenter = move(this.graphCenter);
 		if (this.current) {
 			this.current = move(this.current);
-			const changed = rewrites.find((r) => r.path === this.current);
+			const changed = written.find((r) => r.path === this.current);
 			if (changed) {
 				this.content = changed.text;
 				this.savedContent = changed.text;
@@ -473,6 +549,7 @@ class Notes {
 		this.contentVersion++;
 		this.saveTabs();
 		await this.refreshStatus();
+		if (failed.length) throw new PendingRewrites(failed);
 		return { links, notes: rewrites.length };
 	}
 
@@ -495,6 +572,25 @@ class Notes {
 		} finally {
 			this.syncing = false;
 		}
+	}
+
+	/**
+	 * Download only (opening the vault with auto-sync off): fetch GitHub and
+	 * fast-forward when this computer has nothing of its own. Never uploads.
+	 */
+	async pull(): Promise<SyncResult> {
+		this.syncing = true;
+		try {
+			await this.flush();
+			return await this.afterSync(await syncApi.pull());
+		} finally {
+			this.syncing = false;
+		}
+	}
+
+	/** Files a folder holds that Git cannot bring back (untracked or ignored). */
+	untracked(path: string): Promise<number> {
+		return api.untracked(path);
 	}
 
 	/** Finish a sync that stopped on conflicts, with the user's choice for each file. */

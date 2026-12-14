@@ -32,7 +32,16 @@ export interface RenderEnv {
 	headings: Heading[];
 	/** Lines removed from the top (front matter), so `data-line` matches the editor. */
 	lineOffset?: number;
+	/** Per-render secret that marks the links and embeds the app itself made
+	 *  (see `CONTROL_ATTRS`), so raw HTML in a note can't imitate them. */
+	nonce?: string;
 }
+
+/** Attributes MarkdownView acts on (open, preview, embed, create a note…).
+ *  Only elements made by this renderer may keep them. */
+const CONTROL_ATTRS = ['data-note', 'data-missing', 'data-external', 'data-heading', 'data-embed'];
+const MARK = 'data-sm-mark';
+const mark = (env: RenderEnv) => ` ${MARK}="${env.nonce ?? ''}"`;
 
 const esc = (s: string) =>
 	s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -101,9 +110,9 @@ function wikiLinks(md: MarkdownIt) {
 		const resolved = target ? env.index.resolveWiki(target, env.path) : env.path;
 		const headingAttr = heading ? ` data-heading="${esc(slugify(heading))}"` : '';
 		if (!resolved) {
-			return `<a href="#" class="wikilink missing" data-missing="${esc(target)}" title="${esc(t('note.missing'))}">${esc(label ?? target)}</a>`;
+			return `<a href="#" class="wikilink missing"${mark(env)} data-missing="${esc(target)}" title="${esc(t('note.missing'))}">${esc(label ?? target)}</a>`;
 		}
-		return `<a href="#" class="wikilink" data-note="${esc(resolved)}"${headingAttr}>${esc(label ?? target)}</a>`;
+		return `<a href="#" class="wikilink"${mark(env)} data-note="${esc(resolved)}"${headingAttr}>${esc(label ?? target)}</a>`;
 	});
 
 	// ![[image.png]]: resolved next to the note first, then from the vault root.
@@ -113,12 +122,12 @@ function wikiLinks(md: MarkdownIt) {
 		if (isNoteEmbed(target)) {
 			const resolved = target ? env.index.resolveWiki(target, env.path) : null;
 			if (!resolved) {
-				return `<a href="#" class="wikilink missing" data-missing="${esc(target)}" title="${esc(t('note.missing'))}">${esc(label ?? target)}</a>`;
+				return `<a href="#" class="wikilink missing"${mark(env)} data-missing="${esc(target)}" title="${esc(t('note.missing'))}">${esc(label ?? target)}</a>`;
 			}
 			const headingAttr = heading ? ` data-heading="${esc(slugify(heading))}"` : '';
 			return (
-				`<span class="embed" data-embed="${esc(resolved)}"${headingAttr}>` +
-				`<span class="embed-title"><a href="#" class="wikilink" data-note="${esc(resolved)}"${headingAttr}>${esc(label ?? target)}</a></span>` +
+				`<span class="embed"${mark(env)} data-embed="${esc(resolved)}"${headingAttr}>` +
+				`<span class="embed-title"><a href="#" class="wikilink"${mark(env)} data-note="${esc(resolved)}"${headingAttr}>${esc(label ?? target)}</a></span>` +
 				`<span class="embed-body"></span></span>`
 			);
 		}
@@ -183,6 +192,7 @@ function vaultLinks(md: MarkdownIt) {
 	md.renderer.rules.link_open = rule((tokens, idx, opts, env, self) => {
 		const tok = tokens[idx];
 		const href = String(tok.attrGet('href') ?? '');
+		tok.attrSet(MARK, env.nonce ?? '');
 		if (isExternal(href)) {
 			tok.attrSet('data-external', href);
 		} else if (href.startsWith('#')) {
@@ -317,18 +327,99 @@ const md: MarkdownIt = new MarkdownItCtor({
 const ALLOWED_URI =
 	/^(?:(?:(?:f|ht)tps?|mailto|tel|asset):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
 
+/** A URL that would load something from the internet (not the vault). */
+export function isRemoteUrl(url: string): boolean {
+	const u = url.trim();
+	if (u.startsWith('//')) return true;
+	const m = /^([a-z][a-z0-9+.-]*):/i.exec(u);
+	if (!m) return false;
+	const scheme = m[1].toLowerCase();
+	if (scheme === 'http' || scheme === 'https') {
+		try {
+			return new URL(u).hostname !== 'asset.localhost'; // Tauri's local files on Windows
+		} catch {
+			return true;
+		}
+	}
+	return scheme === 'ftp' || scheme === 'ftps';
+}
+
+const REMOTE_CSS = /url\(\s*['"]?\s*(?:https?:|ftps?:|\/\/)|@import/i;
+
+/** What the sanitizer hooks need for the render in progress (sanitize is synchronous). */
+const sanitizing = { nonce: '', remote: true, blocked: 0 };
+
+// (No DOM, e.g. tests of modules that only import this one: nothing to sanitize.)
+if (DOMPurify.isSupported) installHooks();
+
+function installHooks() {
+	DOMPurify.addHook('uponSanitizeElement', (node, data) => {
+		// <style> in a note must not fetch from the internet either.
+		if (!sanitizing.remote && data.tagName === 'style' && REMOTE_CSS.test(node.textContent ?? '')) {
+			node.textContent = '';
+			sanitizing.blocked++;
+		}
+	});
+
+	DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+		if (!(node instanceof Element)) return;
+		// Control attributes survive only on elements carrying this render's mark.
+		const ours = !!sanitizing.nonce && node.getAttribute(MARK) === sanitizing.nonce;
+		node.removeAttribute(MARK);
+		if (!ours) for (const a of CONTROL_ATTRS) node.removeAttribute(a);
+
+		if (sanitizing.remote) return;
+		let blocked = false;
+		for (const a of ['src', 'poster', 'background', 'href', 'xlink:href']) {
+			const v = node.getAttribute(a);
+			// Links (<a href>) are clicked, not loaded.
+			if (v === null || (a === 'href' && node.tagName.toLowerCase() === 'a')) continue;
+			if (isRemoteUrl(v)) {
+				node.removeAttribute(a);
+				blocked = true;
+			}
+		}
+		const srcset = node.getAttribute('srcset');
+		if (srcset && srcset.split(',').some((c) => isRemoteUrl(c.trim().split(/\s+/)[0] ?? ''))) {
+			node.removeAttribute('srcset');
+			blocked = true;
+		}
+		if (REMOTE_CSS.test(node.getAttribute('style') ?? '')) {
+			node.removeAttribute('style');
+			blocked = true;
+		}
+		if (blocked) {
+			node.classList.add('remote-blocked');
+			sanitizing.blocked++;
+		}
+	});
+}
+
+function nonce(): string {
+	const bytes = new Uint8Array(16);
+	crypto.getRandomValues(bytes);
+	return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export function renderMarkdown(
 	source: string,
-	env: Omit<RenderEnv, 'headings'>,
-	opts: { properties?: boolean } = {}
-): { html: string; headings: Heading[] } {
+	env: Omit<RenderEnv, 'headings' | 'nonce'>,
+	opts: { properties?: boolean; remoteImages?: boolean } = {}
+): { html: string; headings: Heading[]; blocked: number } {
 	const body = stripFrontmatter(source);
 	const lineOffset = lineCount(source.slice(0, source.length - body.length));
-	const fullEnv: RenderEnv = { ...env, headings: [], lineOffset };
+	const fullEnv: RenderEnv = { ...env, headings: [], lineOffset, nonce: nonce() };
 	const props = opts.properties === false ? '' : renderProperties(source, fullEnv);
 	const raw = props + md.render(body, fullEnv as never);
-	const html = DOMPurify.sanitize(raw, { ALLOWED_URI_REGEXP: ALLOWED_URI });
-	return { html, headings: fullEnv.headings };
+	sanitizing.nonce = fullEnv.nonce!;
+	sanitizing.remote = opts.remoteImages ?? false;
+	sanitizing.blocked = 0;
+	try {
+		const html = DOMPurify.sanitize(raw, { ALLOWED_URI_REGEXP: ALLOWED_URI });
+		return { html, headings: fullEnv.headings, blocked: sanitizing.blocked };
+	} finally {
+		sanitizing.nonce = '';
+	}
 }
 
 /** Front matter as a folded table of properties; values are inline Markdown (so [[links]] work). */
